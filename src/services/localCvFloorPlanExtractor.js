@@ -112,7 +112,7 @@ export function snapAndCleanWallGraph(rawResult, wallSpecs, snapRadius = 15) {
       (ap, i) => ({
         id: ap.id || `ap_${i + 1}`,
         name: ap.name || `AP-${i + 1}`,
-        sku: ap.sku || (i === 0 ? "AP5010" : i === 1 ? "AP5020" : "AP4000"),
+        sku: ap.sku || (i === 0 ? "NW-400" : i === 1 ? "NW-700" : "NW-200"),
         x: clamp(ap.x),
         y: clamp(ap.y),
         txPowerDbm: ap.txPowerDbm ?? 20,
@@ -529,7 +529,7 @@ export async function extractFloorPlanWithLocalCV(imageDataUrl, wallSpecs) {
     {
       id: "ap_cv_1",
       name: "AP-1 (West Zone)",
-      sku: "AP5010",
+      sku: "NW-400",
       x: Math.round(minWallX + spanX * 0.28),
       y: Math.round(minWallY + spanY * 0.35),
       txPowerDbm: 20,
@@ -539,7 +539,7 @@ export async function extractFloorPlanWithLocalCV(imageDataUrl, wallSpecs) {
     {
       id: "ap_cv_2",
       name: "AP-2 (East Zone)",
-      sku: "AP5020",
+      sku: "NW-700",
       x: Math.round(minWallX + spanX * 0.74),
       y: Math.round(minWallY + spanY * 0.35),
       txPowerDbm: 21,
@@ -549,7 +549,7 @@ export async function extractFloorPlanWithLocalCV(imageDataUrl, wallSpecs) {
     {
       id: "ap_cv_3",
       name: "AP-3 (South Zone)",
-      sku: "AP4000",
+      sku: "NW-200",
       x: Math.round(minWallX + spanX * 0.52),
       y: Math.round(minWallY + spanY * 0.72),
       txPowerDbm: 20,

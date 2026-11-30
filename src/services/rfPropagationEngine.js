@@ -13,6 +13,7 @@ const BAND_FREQ_MHZ = {
 };
 
 const NOISE_FLOOR_DBM = -92;
+export const SERVICEABLE_RSSI_DBM = -75;
 
 /**
  * Checks if segment AB intersects segment CD.
@@ -42,7 +43,7 @@ function segmentIntersection(ax, ay, bx, by, cx, cy, dx, dy) {
 }
 
 /**
- * Computes directional azimuth roll-off in dB for directional APs (e.g., AP5050D).
+ * Computes directional azimuth roll-off in dB for directional APs (e.g., NB-60D).
  */
 function computeDirectionalLossDb(ap, normX, normY, skuProfile) {
   if (!skuProfile?.pattern || skuProfile.pattern.type !== "directional") {
@@ -105,7 +106,7 @@ export function probeRfAtPoint({
   const freqMhz = BAND_FREQ_MHZ[band] || 5200;
   const freqConstant = 20 * Math.log10(freqMhz) - 27.55;
 
-  let bestProbe = null;
+  const allLinks = [];
 
   for (let a = 0; a < candidateAps.length; a++) {
     const { ap, floorIndex, elevationM, floorName } = candidateAps[a];
@@ -175,38 +176,52 @@ export function probeRfAtPoint({
       }
     }
 
-    const rssiDbm = eirpDbm - patternLossDb - fsplDb - wallLossDb - slabLossDb;
+    const rssiDbm =
+      Math.round(
+        (eirpDbm - patternLossDb - fsplDb - wallLossDb - slabLossDb) * 10
+      ) / 10;
 
-    if (!bestProbe || rssiDbm > bestProbe.rssiDbm) {
-      bestProbe = {
-        rssiDbm: Math.round(rssiDbm * 10) / 10,
-        eirpDbm: Math.round(eirpDbm * 10) / 10,
-        txPowerDbm,
-        gainDbi,
-        patternLossDb: Math.round(patternLossDb * 10) / 10,
-        fsplDb: Math.round(fsplDb * 10) / 10,
-        wallLossDb: Math.round(wallLossDb * 10) / 10,
-        slabLossDb: Math.round(slabLossDb * 10) / 10,
-        floorDelta,
-        fromOtherFloor: floorDelta > 0,
-        sourceFloorName: floorName,
-        distance3dMeters: Math.round(distance3dMeters * 10) / 10,
-        servingAp: ap,
-        skuProfile,
-        intersectedWalls,
-      };
-    }
+    allLinks.push({
+      rssiDbm,
+      eirpDbm: Math.round(eirpDbm * 10) / 10,
+      txPowerDbm,
+      gainDbi,
+      patternLossDb: Math.round(patternLossDb * 10) / 10,
+      fsplDb: Math.round(fsplDb * 10) / 10,
+      wallLossDb: Math.round(wallLossDb * 10) / 10,
+      slabLossDb: Math.round(slabLossDb * 10) / 10,
+      floorDelta,
+      fromOtherFloor: floorDelta > 0,
+      sourceFloorName: floorName,
+      floorIndex,
+      apMountHeightM: skuProfile?.defaultHeightM ?? 2.75,
+      distance3dMeters: Math.round(distance3dMeters * 10) / 10,
+      ap,
+      servingAp: ap,
+      skuProfile,
+      intersectedWalls,
+      isServiceable: rssiDbm >= SERVICEABLE_RSSI_DBM,
+    });
   }
 
-  if (!bestProbe) return null;
+  if (allLinks.length === 0) return null;
+
+  allLinks.sort((a, b) => b.rssiDbm - a.rssiDbm);
+  const bestProbe = allLinks[0];
+  const servingLinks = allLinks.filter((l) => l.isServiceable);
+  const servingCount = servingLinks.length;
+  const isServed = servingCount > 0;
+  const primaryLink = servingLinks[0] || null;
+  const secondaryLinks = servingLinks.slice(1);
+  const nearestUnreachableLink = !isServed ? bestProbe : null;
 
   const rssi = bestProbe.rssiDbm;
   const snrDb = Math.max(0, Math.round(rssi - NOISE_FLOOR_DBM));
   const maxPhy = bestProbe.skuProfile?.maxPhyMbps || 3600;
 
-  let qualityLabel = "Excellent";
-  let qualityColor = "#10b981";
-  let mcsScale = 1.0;
+  let qualityLabel = "No Service";
+  let qualityColor = "#ef4444";
+  let mcsScale = 0;
 
   if (rssi >= -55) {
     qualityLabel = "Excellent";
@@ -216,23 +231,25 @@ export function probeRfAtPoint({
     qualityLabel = "Good (Enterprise)";
     qualityColor = "#34d399";
     mcsScale = 0.68;
-  } else if (rssi >= -75) {
+  } else if (rssi >= SERVICEABLE_RSSI_DBM) {
     qualityLabel = "Fair (Roaming Edge)";
     qualityColor = "#facc15";
     mcsScale = 0.35;
-  } else {
-    qualityLabel = "Weak / Dead Zone";
-    qualityColor = "#f87171";
-    mcsScale = Math.max(0.05, (rssi + 90) / 80);
   }
 
-  const estimatedPhyMbps = Math.max(
-    12,
-    Math.round((maxPhy * mcsScale) / 10) * 10
-  );
+  const estimatedPhyMbps = isServed
+    ? Math.max(12, Math.round((maxPhy * mcsScale) / 10) * 10)
+    : 0;
 
   return {
     ...bestProbe,
+    allLinks,
+    servingLinks,
+    servingCount,
+    isServed,
+    primaryLink,
+    secondaryLinks,
+    nearestUnreachableLink,
     normX: Math.round(normX),
     normY: Math.round(normY),
     xMeters: Math.round((normX / 1000) * widthMeters * 10) / 10,
@@ -541,7 +558,7 @@ export function optimizeAccessPointPlacements({
           {
             id: "ap_opt_1",
             name: "AP-1 (Optimized)",
-            sku: "AP5010",
+            sku: "NW-400",
             x: 300,
             y: 300,
             txPowerDbm: 20,
@@ -550,7 +567,7 @@ export function optimizeAccessPointPlacements({
           {
             id: "ap_opt_2",
             name: "AP-2 (Optimized)",
-            sku: "AP5020",
+            sku: "NW-700",
             x: 700,
             y: 300,
             txPowerDbm: 21,
@@ -559,7 +576,7 @@ export function optimizeAccessPointPlacements({
           {
             id: "ap_opt_3",
             name: "AP-3 (Optimized)",
-            sku: "AP4000",
+            sku: "NW-200",
             x: 500,
             y: 700,
             txPowerDbm: 20,
@@ -970,7 +987,7 @@ export function analyzeAndRecommendApPlan({
         }).stats
       : currentStats;
 
-  // 3. Find minimum number of AP5010 units needed to guarantee 100% Good Coverage & minRssi >= -58 dBm
+  // 3. Find minimum number of NW-400 units needed to guarantee 100% Good Coverage & minRssi >= -58 dBm
   let minRequiredCount = Math.max(1, accessPoints.length);
   let recommendedCoverageAps = repositionedAps;
   let recommendedCoverageStats = repositionedStats;
@@ -982,11 +999,11 @@ export function analyzeAndRecommendApPlan({
         id: existing?.id || `ap_rec_${idx + 1}`,
         name: existing?.name || `AP-${idx + 1} (Zone ${idx + 1})`,
         sku:
-          existing?.sku && existing.sku !== "AP3000"
+          existing?.sku && existing.sku !== "NW-100"
             ? existing.sku
             : idx === 0
-            ? "AP5020"
-            : "AP5010",
+            ? "NW-700"
+            : "NW-400",
         x: existing?.x ?? 500,
         y: existing?.y ?? 500,
         txPowerDbm: 21,
@@ -1024,12 +1041,12 @@ export function analyzeAndRecommendApPlan({
     }
   }
 
-  // 4. Build Flagship Max-Speed Wi-Fi 7 Plan (All AP5020 4x4:4 at 22 dBm TX)
+  // 4. Build Flagship Max-Speed Wi-Fi 7 Plan (All NW-700 4x4:4 at 22 dBm TX)
   const speedCount = Math.max(minRequiredCount, 3);
   const maxSpeedSeed = Array.from({ length: speedCount }, (_, idx) => ({
     id: accessPoints[idx]?.id || `ap_w7_${idx + 1}`,
     name: accessPoints[idx]?.name || `AP-${idx + 1} (Wi-Fi 7)`,
-    sku: "AP5020",
+    sku: "NW-700",
     x: 500,
     y: 500,
     txPowerDbm: 22,
@@ -1093,13 +1110,13 @@ export function analyzeAndRecommendApPlan({
     }
 
     const lowTierAps = accessPoints.filter(
-      (a) => a.sku === "AP3000" || a.sku === "AP4000"
+      (a) => a.sku === "NW-100" || a.sku === "NW-200"
     );
     if (lowTierAps.length > 0 || currentStats.avgPhyMbps < 5000) {
       diagnostics.push({
         severity: "info",
         title: `Speed / Spatial Stream Headroom (${currentStats.avgPhyMbps} Mbps Avg PHY)`,
-        detail: `${lowTierAps.length > 0 ? `${lowTierAps.length} AP(s) use 2x2 radios (${lowTierAps.map((a) => a.sku).join(", ")}). ` : ""}Upgrading to AP5010 (Wi-Fi 6E 4x4:4) or AP5020 (Wi-Fi 7 4x4:4, +6 dBi gain) increases link budget by +2–4 dB and boosts average floor speed to ${maxSpeedStats.avgPhyMbps} Mbps.`,
+        detail: `${lowTierAps.length > 0 ? `${lowTierAps.length} AP(s) use 2x2 radios (${lowTierAps.map((a) => a.sku).join(", ")}). ` : ""}Upgrading to NW-400 (Wi-Fi 6E 4x4:4) or NW-700 (Wi-Fi 7 4x4:4, +6 dBi gain) increases link budget by +2–4 dB and boosts average floor speed to ${maxSpeedStats.avgPhyMbps} Mbps.`,
       });
     }
   }
@@ -1117,7 +1134,7 @@ export function analyzeAndRecommendApPlan({
       badge: "$0 Hardware Cost",
       badgeColor: "#38bdf8",
       title: `Reposition Existing ${accessPoints.length} AP(s)`,
-      summary: `Keep your current ${accessPoints.length} AP(s) (${accessPoints.map((a) => a.sku || "AP5010").join(", ")}) and move them to clear wall shadows.`,
+      summary: `Keep your current ${accessPoints.length} AP(s) (${accessPoints.map((a) => a.sku || "NW-400").join(", ")}) and move them to clear wall shadows.`,
       why: `Eliminates corner shadows caused by walls without adding new cable drops.`,
       accessPoints: repositionedAps,
       stats: repositionedStats,
@@ -1146,8 +1163,8 @@ export function analyzeAndRecommendApPlan({
     id: "max_speed_wifi7",
     badge: "Max Speed & Capacity (Wi-Fi 7)",
     badgeColor: "#a855f7",
-    title: `${speedCount}× AP5020 Flagship Fleet (11.5 Gbps 4x4:4)`,
-    summary: `Upgrade all ${speedCount} positions to AP5020 at +28 dBm EIRP (22 dBm TX + 6 dBi gain).`,
+    title: `${speedCount}× NW-700 Flagship Fleet (11.5 Gbps 4x4:4)`,
+    summary: `Upgrade all ${speedCount} positions to NW-700 at +28 dBm EIRP (22 dBm TX + 6 dBi gain).`,
     why: `Delivers ${maxSpeedStats.excellentPercent}% Excellent Coverage (>= -55 dBm) and ~${maxSpeedStats.avgPhyMbps} Mbps average PHY rate for high-density video & 6GHz clients.`,
     accessPoints: maxSpeedAps,
     stats: maxSpeedStats,

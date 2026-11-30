@@ -133,42 +133,103 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
             alignItems: "center",
             gap: 5,
             fontWeight: 600,
-            color: "#38bdf8",
+            color: probe.servingCount === 0 ? "#f87171" : "#38bdf8",
             fontSize: 11.5,
             marginBottom: 6,
           }}
         >
           <Wifi size={12} strokeWidth={2.2} style={{ flexShrink: 0 }} />
-          <span
-            style={{
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {probe.servingAp?.name}
-          </span>
-          <span style={{ color: "#64748b", fontWeight: 500 }}>·</span>
-          <span style={{ color: "#cbd5e1", fontSize: 10.5, fontWeight: 500 }}>
-            {probe.skuProfile?.sku || "AP5010"}
-          </span>
-          {probe.fromOtherFloor && (
-            <span
-              style={{
-                color: "#fbbf24",
-                marginLeft: "auto",
-                fontSize: 9.5,
-                fontWeight: 600,
-                background: "rgba(245, 158, 11, 0.14)",
-                padding: "1px 5px",
-                borderRadius: 4,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {probe.sourceFloorName}
-            </span>
+          {probe.servingCount === 0 ? (
+            <>
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                No Serving AP (Below -75 dBm)
+              </span>
+              <span
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 9.5,
+                  fontWeight: 600,
+                  color: "#fca5a5",
+                  background: "rgba(239, 68, 68, 0.14)",
+                  padding: "1px 6px",
+                  borderRadius: 4,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                0 APs
+              </span>
+            </>
+          ) : (
+            <>
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {probe.servingAp?.name}
+              </span>
+              <span style={{ color: "#64748b", fontWeight: 500 }}>·</span>
+              <span style={{ color: "#cbd5e1", fontSize: 10.5, fontWeight: 500 }}>
+                {probe.skuProfile?.sku || "NW-400"}
+              </span>
+              {probe.fromOtherFloor && (
+                <span
+                  style={{
+                    color: "#fbbf24",
+                    fontSize: 9.5,
+                    fontWeight: 600,
+                    background: "rgba(245, 158, 11, 0.14)",
+                    padding: "1px 5px",
+                    borderRadius: 4,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {probe.sourceFloorName}
+                </span>
+              )}
+              <span
+                style={{
+                  marginLeft: "auto",
+                  fontSize: 9.5,
+                  fontWeight: 600,
+                  color: probe.servingCount === 1 ? "#fbbf24" : "#34d399",
+                  background:
+                    probe.servingCount === 1
+                      ? "rgba(245, 158, 11, 0.14)"
+                      : "rgba(16, 185, 129, 0.14)",
+                  padding: "1px 6px",
+                  borderRadius: 4,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {probe.servingCount === 1
+                  ? "1 AP (No Backup)"
+                  : `${probe.servingCount} Serving APs`}
+              </span>
+            </>
           )}
         </div>
+
+        {probe.servingCount === 0 && probe.nearestUnreachableLink && (
+          <div
+            style={{
+              fontSize: 10,
+              color: "#94a3b8",
+              marginBottom: 5,
+            }}
+          >
+            Nearest: {probe.nearestUnreachableLink.ap?.name} (
+            {probe.nearestUnreachableLink.rssiDbm} dBm)
+          </div>
+        )}
 
         <div
           style={{
@@ -185,13 +246,67 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
           </div>
           <div style={{ borderLeft: "1px solid rgba(148, 163, 184, 0.12)", paddingLeft: 7 }}>
             <div style={metricLabelStyle}>Est. PHY</div>
-            <div style={metricValueStyle}>~{probe.estimatedPhyMbps} Mbps</div>
+            <div style={metricValueStyle}>
+              {probe.servingCount === 0 ? "0 Mbps" : `~${probe.estimatedPhyMbps} Mbps`}
+            </div>
           </div>
           <div style={{ borderLeft: "1px solid rgba(148, 163, 184, 0.12)", paddingLeft: 7 }}>
             <div style={metricLabelStyle}>Dist</div>
             <div style={metricValueStyle}>{probe.distance3dMeters}m</div>
           </div>
         </div>
+
+        {probe.secondaryLinks && probe.secondaryLinks.length > 0 && (
+          <div
+            style={{
+              marginTop: 6,
+              paddingTop: 5,
+              borderTop: "1px dashed rgba(148, 163, 184, 0.18)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+              fontSize: 10,
+            }}
+          >
+            <div
+              style={{
+                color: "#7dd3fc",
+                fontWeight: 600,
+                fontSize: 9.5,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+              }}
+            >
+              Backup Serving APs ({probe.secondaryLinks.length})
+            </div>
+            {probe.secondaryLinks.slice(0, 3).map((link) => (
+              <div
+                key={link.ap.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 6,
+                  color: "#cbd5e1",
+                }}
+              >
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {link.ap.name} · {link.skuProfile?.sku}
+                  {link.fromOtherFloor ? ` (${link.sourceFloorName})` : ""}
+                </span>
+                <span style={{ color: "#38bdf8", fontWeight: 600, flexShrink: 0 }}>
+                  {link.rssiDbm} dBm
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Link Budget Breakdown */}

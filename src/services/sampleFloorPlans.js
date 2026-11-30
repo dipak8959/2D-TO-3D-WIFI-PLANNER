@@ -30,8 +30,8 @@ export const FLOOR_SLAB_SPECS = [
  */
 export const ENTERPRISE_AP_CATALOG = [
   {
-    sku: "AP3000",
-    name: "AP3000 (Wi-Fi 6E 2x2 Omni)",
+    sku: "NW-100",
+    name: "NovaWave 100 (Wi-Fi 6E 2x2 Omni)",
     mountType: "ceiling",
     defaultHeightM: 2.7,
     maxPhyMbps: 2400,
@@ -47,8 +47,8 @@ export const ENTERPRISE_AP_CATALOG = [
     },
   },
   {
-    sku: "AP4000",
-    name: "AP4000 (Wi-Fi 6E Tri-Radio Omni)",
+    sku: "NW-200",
+    name: "NovaWave 200 (Wi-Fi 6E Tri-Radio Omni)",
     mountType: "ceiling",
     defaultHeightM: 2.7,
     maxPhyMbps: 3600,
@@ -64,8 +64,8 @@ export const ENTERPRISE_AP_CATALOG = [
     },
   },
   {
-    sku: "AP5010",
-    name: "AP5010 (Wi-Fi 6E 4x4:4 High-Density)",
+    sku: "NW-400",
+    name: "NovaWave 400 (Wi-Fi 6E 4x4:4 High-Density)",
     mountType: "ceiling",
     defaultHeightM: 2.8,
     maxPhyMbps: 4800,
@@ -81,8 +81,8 @@ export const ENTERPRISE_AP_CATALOG = [
     },
   },
   {
-    sku: "AP5020",
-    name: "AP5020 (Wi-Fi 7 4x4:4 Flagship)",
+    sku: "NW-700",
+    name: "NovaWave 700 (Wi-Fi 7 4x4:4 Flagship)",
     mountType: "ceiling",
     defaultHeightM: 2.8,
     maxPhyMbps: 11500,
@@ -98,8 +98,8 @@ export const ENTERPRISE_AP_CATALOG = [
     },
   },
   {
-    sku: "AP5050D",
-    name: "AP5050D (60° Directional Beam)",
+    sku: "NB-60D",
+    name: "NovaBeam 60D (60° Directional Sector)",
     mountType: "directional",
     defaultHeightM: 3.5,
     maxPhyMbps: 4800,
@@ -369,7 +369,7 @@ export const SAMPLE_FLOOR_PLANS = {
       {
         id: "ap_1",
         name: "AP-1 (Open Office)",
-        sku: "AP5010",
+        sku: "NW-400",
         x: 270,
         y: 280,
         txPowerDbm: 20,
@@ -379,17 +379,17 @@ export const SAMPLE_FLOOR_PLANS = {
       {
         id: "ap_2",
         name: "AP-2 (Boardroom)",
-        sku: "AP5020",
+        sku: "NW-700",
         x: 750,
         y: 260,
         txPowerDbm: 21,
         azimuthDeg: 0,
-        reason: "Flagship Wi-Fi 7 AP5020 provides high-capacity 6GHz in Boardroom and penetrates glass wall into Reception.",
+        reason: "Flagship Wi-Fi 7 NovaWave 700 provides high-capacity 6GHz in Boardroom and penetrates glass wall into Reception.",
       },
       {
         id: "ap_3",
         name: "AP-3 (South Corridor)",
-        sku: "AP4000",
+        sku: "NW-200",
         x: 620,
         y: 740,
         txPowerDbm: 20,

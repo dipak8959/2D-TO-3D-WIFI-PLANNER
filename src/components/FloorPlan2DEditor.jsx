@@ -138,7 +138,7 @@ export default function FloorPlan2DEditor({
       onAddAp?.({
         id: `ap_${Date.now()}`,
         name: `AP-${(accessPoints?.length || 0) + 1}`,
-        sku: "AP5010",
+        sku: "NW-400",
         x: pt.x,
         y: pt.y,
         txPowerDbm: 20,
@@ -611,37 +611,124 @@ export default function FloorPlan2DEditor({
           );
         })}
 
-        {/* 4. Live Signal Ray Line from Serving AP to Cursor + Wall Penetration Dots */}
-        {activeProbe && activeProbe.servingAp && (
+        {/* 4. Live Multi-AP Serving Connection Lines (0, 1, or multiple APs) + Wall Penetration Dots */}
+        {activeProbe && (
           <g style={{ pointerEvents: "none" }}>
-            <line
-              x1={activeProbe.servingAp.x}
-              y1={activeProbe.servingAp.y}
-              x2={activeProbe.normX}
-              y2={activeProbe.normY}
-              stroke={activeProbe.qualityColor}
-              strokeWidth={2.2}
-              strokeDasharray="6 4"
-              opacity={0.9}
-            />
-            {activeProbe.intersectedWalls.map((hit, idx) => (
-              <g key={idx} transform={`translate(${hit.hitX}, ${hit.hitY})`}>
+            {activeProbe.servingCount === 0 ? (
+              <>
                 <circle
-                  r={5.5}
-                  fill="#ef4444"
-                  stroke="#ffffff"
-                  strokeWidth={1.8}
+                  cx={activeProbe.normX}
+                  cy={activeProbe.normY}
+                  r={11}
+                  fill="rgba(239, 68, 68, 0.16)"
+                  stroke="#ef4444"
+                  strokeWidth={2}
+                  strokeDasharray="3 3"
                 />
-              </g>
-            ))}
-            <circle
-              cx={activeProbe.normX}
-              cy={activeProbe.normY}
-              r={5.5}
-              fill={activeProbe.qualityColor}
-              stroke="#0f172a"
-              strokeWidth={2}
-            />
+                <line
+                  x1={activeProbe.normX - 4.5}
+                  y1={activeProbe.normY - 4.5}
+                  x2={activeProbe.normX + 4.5}
+                  y2={activeProbe.normY + 4.5}
+                  stroke="#ef4444"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={activeProbe.normX + 4.5}
+                  y1={activeProbe.normY - 4.5}
+                  x2={activeProbe.normX - 4.5}
+                  y2={activeProbe.normY + 4.5}
+                  stroke="#ef4444"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                />
+              </>
+            ) : (
+              <>
+                {/* Secondary / Backup Serving AP Lines */}
+                {(activeProbe.secondaryLinks || [])
+                  .filter((link) => !link.fromOtherFloor)
+                  .map((link) => {
+                    const mx = (link.ap.x + activeProbe.normX) / 2;
+                    const my = (link.ap.y + activeProbe.normY) / 2;
+                    return (
+                      <g key={`sec_${link.ap.id}`}>
+                        <line
+                          x1={link.ap.x}
+                          y1={link.ap.y}
+                          x2={activeProbe.normX}
+                          y2={activeProbe.normY}
+                          stroke="#38bdf8"
+                          strokeWidth={1.8}
+                          strokeDasharray="4 4"
+                          opacity={0.62}
+                        />
+                        <rect
+                          x={mx - 24}
+                          y={my - 8}
+                          width={48}
+                          height={15}
+                          rx={4}
+                          fill="rgba(15, 23, 42, 0.85)"
+                          stroke="rgba(56, 189, 248, 0.45)"
+                          strokeWidth={0.8}
+                        />
+                        <text
+                          x={mx}
+                          y={my + 3}
+                          textAnchor="middle"
+                          fill="#7dd3fc"
+                          fontSize="8.5"
+                          fontWeight="600"
+                        >
+                          {link.rssiDbm}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                {/* Primary Serving AP Line */}
+                {activeProbe.primaryLink &&
+                  !activeProbe.primaryLink.fromOtherFloor && (
+                    <line
+                      x1={activeProbe.primaryLink.ap.x}
+                      y1={activeProbe.primaryLink.ap.y}
+                      x2={activeProbe.normX}
+                      y2={activeProbe.normY}
+                      stroke={activeProbe.qualityColor}
+                      strokeWidth={2.8}
+                      strokeDasharray="7 4"
+                      opacity={0.95}
+                    />
+                  )}
+
+                {(activeProbe.primaryLink?.intersectedWalls || []).map(
+                  (hit, idx) => (
+                    <g
+                      key={idx}
+                      transform={`translate(${hit.hitX}, ${hit.hitY})`}
+                    >
+                      <circle
+                        r={5.5}
+                        fill="#ef4444"
+                        stroke="#ffffff"
+                        strokeWidth={1.8}
+                      />
+                    </g>
+                  )
+                )}
+
+                <circle
+                  cx={activeProbe.normX}
+                  cy={activeProbe.normY}
+                  r={5.5}
+                  fill={activeProbe.qualityColor}
+                  stroke="#0f172a"
+                  strokeWidth={2}
+                />
+              </>
+            )}
           </g>
         )}
 
@@ -693,7 +780,7 @@ export default function FloorPlan2DEditor({
                 setDragState({ type: "ap", apId: ap.id });
               }}
             >
-              {/* Directional Beam Sector Cone for AP5050D */}
+              {/* Directional Beam Sector Cone for NB-60D */}
               {isDirectional && (
                 <polygon
                   points={`0,0 ${Math.cos(azRad - halfBw) * 95},${

@@ -597,7 +597,7 @@ export default function App() {
         setAccessPoints(
           data.recommendedAccessPoints.map((ap, i) => ({
             ...ap,
-            sku: ap.sku || (i === 0 ? "AP5010" : "AP4000"),
+            sku: ap.sku || (i === 0 ? "NW-400" : "NW-200"),
             azimuthDeg: 0,
           }))
         );
@@ -1387,7 +1387,7 @@ export default function App() {
 
                           {/* AP SKU Selector */}
                           <select
-                            value={ap.sku || "AP5010"}
+                            value={ap.sku || "NW-400"}
                             onChange={(e) => {
                               const nextSku = e.target.value;
                               const nextProfile = ENTERPRISE_AP_CATALOG.find(
@@ -1471,7 +1471,7 @@ export default function App() {
                             </span>
                           </div>
 
-                          {/* Directional Azimuth Slider if AP5050D is selected */}
+                          {/* Directional Azimuth Slider if NB-60D is selected */}
                           {isDirectional && (
                             <div
                               style={{

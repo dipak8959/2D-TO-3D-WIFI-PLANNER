@@ -47,6 +47,7 @@ export default function FloorPlan3DViewer({
   const wallMeshesRef = useRef([]);
   const floorMeshRef = useRef(null);
   const probeRingRef = useRef(null);
+  const probeRaysGroupRef = useRef(null);
   const ceilingMeshRef = useRef(null);
 
   const [cameraMode, setCameraMode] = useState("orbit"); // "orbit" | "walk"
@@ -80,20 +81,23 @@ export default function FloorPlan3DViewer({
     heightMeters,
     onSelectWall,
   });
-  latestPropsRef.current = {
-    walls,
-    wallSpecs,
-    accessPoints,
-    otherFloors,
-    activeFloorIndex,
-    activeFloorBaseY,
-    slabAttenuationDb,
-    apCatalog,
-    rfBand,
-    widthMeters,
-    heightMeters,
-    onSelectWall,
-  };
+    const storyStep = storyViewModeRef.current === "exploded" ? 6.8 : 3.4;
+    latestPropsRef.current = {
+      walls,
+      wallSpecs,
+      accessPoints,
+      otherFloors,
+      activeFloorIndex,
+      activeFloorBaseY,
+      storyStepM: storyStep,
+      storyViewMode,
+      slabAttenuationDb,
+      apCatalog,
+      rfBand,
+      widthMeters,
+      heightMeters,
+      onSelectWall,
+    };
 
   // Camera state for both Orbit and First-Person Walk-Through modes
   const cameraStateRef = useRef({
@@ -220,6 +224,14 @@ export default function FloorPlan3DViewer({
     if (cameraMode === "walk") {
       setCursorProbe(null);
       if (probeRingRef.current) probeRingRef.current.visible = false;
+      if (probeRaysGroupRef.current) {
+        while (probeRaysGroupRef.current.children.length > 0) {
+          const child = probeRaysGroupRef.current.children[0];
+          probeRaysGroupRef.current.remove(child);
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) child.material.dispose();
+        }
+      }
       const p = latestPropsRef.current;
       const firstRoom =
         rooms.find((r) => r.roomType !== "core") || rooms[0];
@@ -302,6 +314,22 @@ export default function FloorPlan3DViewer({
     scene.add(probeRing);
     probeRingRef.current = probeRing;
 
+    // 3D Live Signal Connection Lines Group
+    const probeRaysGroup = new THREE.Group();
+    probeRaysGroup.name = "probeRaysGroup";
+    scene.add(probeRaysGroup);
+    probeRaysGroupRef.current = probeRaysGroup;
+
+    const clearProbeRays = () => {
+      if (!probeRaysGroupRef.current) return;
+      while (probeRaysGroupRef.current.children.length > 0) {
+        const child = probeRaysGroupRef.current.children[0];
+        probeRaysGroupRef.current.remove(child);
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+      }
+    };
+
     const contentGroup = new THREE.Group();
     contentGroup.name = "floorPlanContent";
     scene.add(contentGroup);
@@ -332,6 +360,7 @@ export default function FloorPlan3DViewer({
       if (st.isDragging) {
         setCursorProbe(null);
         if (probeRingRef.current) probeRingRef.current.visible = false;
+        clearProbeRays();
         const dx = e.clientX - st.lastX;
         const dy = e.clientY - st.lastY;
         st.lastX = e.clientX;
@@ -399,6 +428,43 @@ export default function FloorPlan3DViewer({
               probeRingRef.current.material.color.set(probe.qualityColor);
               probeRingRef.current.visible = true;
             }
+            clearProbeRays();
+            if (probeRaysGroupRef.current && probe.servingCount > 0) {
+              const targetVec = new THREE.Vector3(
+                pt.x,
+                p.activeFloorBaseY + 0.08,
+                pt.z
+              );
+              (probe.servingLinks || []).forEach((link, linkIdx) => {
+                if (
+                  p.storyViewMode === "active" &&
+                  link.fromOtherFloor
+                ) {
+                  return;
+                }
+                const apWorldX = ((link.ap.x - 500) / 1000) * p.widthMeters;
+                const apWorldZ = ((link.ap.y - 500) / 1000) * p.heightMeters;
+                const floorBaseY =
+                  p.storyViewMode === "active"
+                    ? 0
+                    : link.floorIndex * (p.storyStepM || 3.4);
+                const apWorldY = floorBaseY + 2.75;
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([
+                  new THREE.Vector3(apWorldX, apWorldY, apWorldZ),
+                  targetVec,
+                ]);
+                const isPrimary = linkIdx === 0;
+                const lineMat = new THREE.LineBasicMaterial({
+                  color: isPrimary
+                    ? new THREE.Color(probe.qualityColor)
+                    : new THREE.Color(0x38bdf8),
+                  transparent: true,
+                  opacity: isPrimary ? 0.95 : 0.45,
+                });
+                const lineObj = new THREE.Line(lineGeo, lineMat);
+                probeRaysGroupRef.current.add(lineObj);
+              });
+            }
             setCursorProbe({
               probe,
               screenX: e.clientX,
@@ -410,6 +476,7 @@ export default function FloorPlan3DViewer({
       }
 
       if (probeRingRef.current) probeRingRef.current.visible = false;
+      clearProbeRays();
       setCursorProbe(null);
     };
 
@@ -449,6 +516,7 @@ export default function FloorPlan3DViewer({
 
     const onPointerLeave = () => {
       if (probeRingRef.current) probeRingRef.current.visible = false;
+      clearProbeRays();
       setCursorProbe(null);
     };
 
@@ -1149,20 +1217,36 @@ export default function FloorPlan3DViewer({
               marginTop: 6,
               paddingTop: 6,
               borderTop: "1px solid rgba(148, 163, 184, 0.14)",
-              color: "#38bdf8",
+              color: standingProbe.servingCount === 0 ? "#f87171" : "#38bdf8",
               fontWeight: 600,
               fontSize: 11,
             }}
           >
             <Wifi size={11.5} strokeWidth={2.2} />
-            <span>{standingProbe.servingAp?.name}</span>
-            <span style={{ color: "#64748b" }}>·</span>
-            <span style={{ color: "#cbd5e1", fontWeight: 500 }}>
-              {standingProbe.skuProfile?.sku}
-            </span>
+            {standingProbe.servingCount === 0 ? (
+              <span>No Serving AP (&lt; -75 dBm)</span>
+            ) : (
+              <>
+                <span>{standingProbe.servingAp?.name}</span>
+                <span style={{ color: "#64748b" }}>·</span>
+                <span style={{ color: "#cbd5e1", fontWeight: 500 }}>
+                  {standingProbe.skuProfile?.sku}
+                </span>
+                {standingProbe.secondaryLinks?.length > 0 && (
+                  <span style={{ color: "#34d399", fontSize: 10, marginLeft: "auto" }}>
+                    (+{standingProbe.secondaryLinks.length} backup)
+                  </span>
+                )}
+              </>
+            )}
           </div>
           <div style={{ color: "#94a3b8", fontSize: 10.5, marginTop: 3 }}>
-            PHY <strong style={{ color: "#e2e8f0", fontWeight: 600 }}>~{standingProbe.estimatedPhyMbps} Mbps</strong>
+            PHY{" "}
+            <strong style={{ color: "#e2e8f0", fontWeight: 600 }}>
+              {standingProbe.servingCount === 0
+                ? "0 Mbps"
+                : `~${standingProbe.estimatedPhyMbps} Mbps`}
+            </strong>
             <span style={{ margin: "0 5px", opacity: 0.5 }}>·</span>
             Dist <strong style={{ color: "#e2e8f0", fontWeight: 600 }}>{standingProbe.distance3dMeters}m</strong>
           </div>
