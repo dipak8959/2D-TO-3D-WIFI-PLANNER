@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Columns2,
   CopyPlus,
   DoorOpen,
@@ -18,14 +19,16 @@ import {
   Layers,
   Loader2,
   Map as MapIcon,
-  MousePointer2,
   MousePointerClick,
-  PenTool,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
-  Radio,
+  Redo2,
+  Ruler,
   ScanLine,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   Wand2,
   Wifi,
@@ -132,11 +135,22 @@ export default function App() {
   const setScaleReasoning = (v) => updateActiveFloorField("scaleReasoning", v);
 
   // Selection & Editor Tool State
-  const [selectedWallId, setSelectedWallId] = useState("w_mdf_right");
+  const [selectedWallId, setSelectedWallId] = useState(null);
+  const [selectedApId, setSelectedApId] = useState(null);
   const [sidebarTab, setSidebarTab] = useState("inspector"); // "inspector" | "aps" | "catalog"
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeTool, setActiveTool] = useState("select"); // "select" | "draw_wall" | "add_ap"
   const [defaultDrawSpecId, setDefaultDrawSpecId] = useState("int_drywall");
   const [viewMode, setViewMode] = useState("split"); // "split" | "2d" | "3d"
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+
+  // Undo / Redo History
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+  const floorsRef = useRef(floors);
+  floorsRef.current = floors;
+  const lastUndoAtRef = useRef(0);
 
   // Wi-Fi RF Simulation State
   const [rfBand, setRfBand] = useState("5GHz");
@@ -144,18 +158,63 @@ export default function App() {
   const [advisorReport, setAdvisorReport] = useState(null);
   const [pendingSheetUpload, setPendingSheetUpload] = useState(null);
 
-  // Gemini Vision API State & Popover
+  // Gemini Vision API & Header Popovers
   const [geminiModel, setGeminiModel] = useState("gemini-3.8-flash");
   const [apiKey, setApiKey] = useState("");
   const [showAiPopover, setShowAiPopover] = useState(false);
+  const [showScalePopover, setShowScalePopover] = useState(false);
+  const [showAddFloorPopover, setShowAddFloorPopover] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [statusBanner, setStatusBanner] = useState({
-    type: "info",
-    text: "Move your cursor over the 2D or 3D floor plan to inspect live RSSI (dBm), SNR, Serving AP, and Multi-Wall Link Budget.",
-  });
+  const [statusBanner, setStatusBanner] = useState(null);
 
   const fileInputRef = useRef(null);
   const aiPopoverRef = useRef(null);
+  const scalePopoverRef = useRef(null);
+  const addFloorPopoverRef = useRef(null);
+  const splitContainerRef = useRef(null);
+
+  const cloneFloorsSnapshot = (src) =>
+    src.map((f) => ({
+      ...f,
+      walls: f.walls.map((w) => ({ ...w })),
+      rooms: (f.rooms || []).map((r) => ({ ...r })),
+      accessPoints: f.accessPoints.map((ap) => ({ ...ap })),
+    }));
+
+  const recordUndoSnapshot = (force = true) => {
+    const now = Date.now();
+    if (!force && now - lastUndoAtRef.current < 450) return;
+    lastUndoAtRef.current = now;
+    const snapshot = cloneFloorsSnapshot(floorsRef.current);
+    setUndoStack((prev) => [...prev.slice(-29), snapshot]);
+    setRedoStack([]);
+  };
+
+  const handleUndo = () => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const target = prev[prev.length - 1];
+      setRedoStack((rPrev) => [...rPrev.slice(-29), cloneFloorsSnapshot(floorsRef.current)]);
+      setFloors(target);
+      setActiveFloorIndex((idx) => Math.max(0, Math.min(idx, target.length - 1)));
+      setSelectedWallId(null);
+      setSelectedApId(null);
+      return prev.slice(0, -1);
+    });
+  };
+
+  const handleRedo = () => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const target = prev[prev.length - 1];
+      setUndoStack((uPrev) => [...uPrev.slice(-29), cloneFloorsSnapshot(floorsRef.current)]);
+      setFloors(target);
+      setActiveFloorIndex((idx) => Math.max(0, Math.min(idx, target.length - 1)));
+      setSelectedWallId(null);
+      setSelectedApId(null);
+      return prev.slice(0, -1);
+    });
+  };
 
   useEffect(() => {
     const pngUrl = renderArchitecturalFloorPlanPng(initialPlan);
@@ -164,23 +223,107 @@ export default function App() {
     );
   }, []);
 
+  // Auto-dismiss transient info/success toast messages
   useEffect(() => {
-    if (!showAiPopover) return;
+    if (!statusBanner) return;
+    if (statusBanner.type !== "info" && statusBanner.type !== "success") return;
+    const timer = setTimeout(() => {
+      setStatusBanner(null);
+    }, 3800);
+    return () => clearTimeout(timer);
+  }, [statusBanner]);
+
+  // Close popovers on outside click
+  useEffect(() => {
+    if (!showAiPopover && !showScalePopover && !showAddFloorPopover) return;
     const handleOutsideClick = (event) => {
-      if (aiPopoverRef.current && !aiPopoverRef.current.contains(event.target)) {
+      if (showAiPopover && aiPopoverRef.current && !aiPopoverRef.current.contains(event.target)) {
         setShowAiPopover(false);
       }
-    };
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") setShowAiPopover(false);
+      if (showScalePopover && scalePopoverRef.current && !scalePopoverRef.current.contains(event.target)) {
+        setShowScalePopover(false);
+      }
+      if (showAddFloorPopover && addFloorPopoverRef.current && !addFloorPopoverRef.current.contains(event.target)) {
+        setShowAddFloorPopover(false);
+      }
     };
     document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [showAiPopover, showScalePopover, showAddFloorPopover]);
+
+  // Draggable split pane handler
+  useEffect(() => {
+    if (!isDraggingSplit) return;
+    const handlePointerMove = (e) => {
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const next = Math.max(0.25, Math.min(0.75, (e.clientX - rect.left) / rect.width));
+      setSplitRatio(next);
     };
-  }, [showAiPopover]);
+    const handlePointerUp = () => setIsDraggingSplit(false);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [isDraggingSplit]);
+
+  // Global keyboard shortcuts (tools, delete, escape, undo/redo)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        e.target?.isContentEditable
+      ) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (mod || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "v") {
+        setActiveTool("select");
+      } else if (key === "w") {
+        setActiveTool("draw_wall");
+      } else if (key === "a") {
+        setActiveTool("add_ap");
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedWallId) {
+          e.preventDefault();
+          handleDeleteWall(selectedWallId);
+        } else if (selectedApId) {
+          e.preventDefault();
+          handleDeleteAp(selectedApId);
+        }
+      } else if (e.key === "Escape") {
+        setSelectedWallId(null);
+        setSelectedApId(null);
+        setActiveTool("select");
+        setShowAiPopover(false);
+        setShowScalePopover(false);
+        setShowAddFloorPopover(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedWallId, selectedApId]);
 
   const activeSlabSpec = useMemo(
     () =>
@@ -264,12 +407,23 @@ export default function App() {
   const handleSelectWall = (wallId) => {
     setSelectedWallId(wallId);
     if (wallId) {
+      setSelectedApId(null);
       setSidebarTab("inspector");
+    }
+  };
+
+  // Clicking an AP focuses/expands it in the Access Points tab
+  const handleSelectAp = (apId) => {
+    setSelectedApId(apId);
+    if (apId) {
+      setSelectedWallId(null);
+      setSidebarTab("aps");
     }
   };
 
   // Multi-Story Floor Management Handlers
   const handleDuplicateFloor = () => {
+    recordUndoSnapshot(true);
     const nextNum = floors.length + 1;
     // Stagger APs slightly on duplicated floor to demonstrate 3D multi-story checkerboard layout
     const staggeredAps = activeFloor.accessPoints.map((ap, i) => ({
@@ -293,6 +447,7 @@ export default function App() {
     setFloors((prev) => [...prev, newFloor]);
     setActiveFloorIndex(floors.length);
     setSelectedWallId(null);
+    setSelectedApId(null);
     setStatusBanner({
       type: "success",
       text: `Added ${newFloor.name} (duplicated from ${activeFloor.name}). Use Stacked / Exploded View in 3D to inspect all ${nextNum} stories.`,
@@ -300,6 +455,7 @@ export default function App() {
   };
 
   const handleAddBlankFloor = () => {
+    recordUndoSnapshot(true);
     const nextNum = floors.length + 1;
     const newFloor = {
       id: `floor_${Date.now()}`,
@@ -321,6 +477,7 @@ export default function App() {
     setFloors((prev) => [...prev, newFloor]);
     setActiveFloorIndex(floors.length);
     setSelectedWallId(null);
+    setSelectedApId(null);
     setStatusBanner({
       type: "info",
       text: `Created blank ${newFloor.name}. Upload a 2D floor plan image for this story or place APs (inter-floor signal bleed from Floor ${nextNum - 1} is already visible).`,
@@ -329,6 +486,7 @@ export default function App() {
 
   const handleDeleteFloor = (idxToDelete) => {
     if (floors.length <= 1) return;
+    recordUndoSnapshot(true);
     setFloors((prev) =>
       prev
         .filter((_, idx) => idx !== idxToDelete)
@@ -336,6 +494,7 @@ export default function App() {
     );
     setActiveFloorIndex((prev) => Math.max(0, Math.min(prev, floors.length - 2)));
     setSelectedWallId(null);
+    setSelectedApId(null);
   };
 
   const selectedWall = useMemo(
@@ -355,6 +514,11 @@ export default function App() {
     accessPoints.length < 3;
 
   const handleUpdateWall = (wallId, patch) => {
+    const isDiscrete =
+      patch.specId !== undefined ||
+      patch.hasDoor !== undefined ||
+      patch.hasWindow !== undefined;
+    recordUndoSnapshot(isDiscrete);
     setWalls((prev) =>
       prev.map((w) =>
         w.id === wallId
@@ -372,32 +536,40 @@ export default function App() {
   };
 
   const handleDeleteWall = (wallId) => {
+    recordUndoSnapshot(true);
     setWalls((prev) => prev.filter((w) => w.id !== wallId));
     if (selectedWallId === wallId) setSelectedWallId(null);
   };
 
   const handleAddWall = (newWall) => {
+    recordUndoSnapshot(true);
     setWalls((prev) => [...prev, newWall]);
     handleSelectWall(newWall.id);
     setActiveTool("select");
   };
 
   const handleUpdateAp = (apId, patch) => {
+    recordUndoSnapshot(patch.sku !== undefined);
     setAccessPoints((prev) =>
       prev.map((ap) => (ap.id === apId ? { ...ap, ...patch } : ap))
     );
   };
 
   const handleAddAp = (newAp) => {
+    recordUndoSnapshot(true);
     setAccessPoints((prev) => [...prev, newAp]);
+    handleSelectAp(newAp.id);
     setActiveTool("select");
   };
 
   const handleDeleteAp = (apId) => {
+    recordUndoSnapshot(true);
     setAccessPoints((prev) => prev.filter((ap) => ap.id !== apId));
+    if (selectedApId === apId) setSelectedApId(null);
   };
 
   const handleAutoOptimizeAps = () => {
+    recordUndoSnapshot(true);
     const prevGood = stats.goodPercent;
     const prevAvg = stats.avgRssiDbm;
 
@@ -443,6 +615,7 @@ export default function App() {
   };
 
   const handleApplyAdvisorPlan = (plan) => {
+    recordUndoSnapshot(true);
     setAccessPoints(plan.accessPoints);
     setAdvisorReport(null);
     setStatusBanner({
@@ -652,15 +825,80 @@ export default function App() {
           <div className="app-brand-mark" aria-hidden="true">
             <Box size={16} strokeWidth={2.2} />
           </div>
-          <div style={{ minWidth: 0 }}>
-            <div className="app-brand-title">
-              Enterprise 2D-to-3D Floor Plan &amp; Wi-Fi Planner
-            </div>
-            <div className="app-brand-sub">
-              Spatial Wall RF Modeling &bull; Live Signal Probe &bull;{" "}
-              <span className="tabular-nums">
-                {widthMeters}m &times; {heightMeters}m
-              </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <div className="app-brand-title">2D &rarr; 3D Wi-Fi Planner</div>
+            <div className="popover-anchor" ref={scalePopoverRef}>
+              <button
+                type="button"
+                onClick={() => setShowScalePopover((prev) => !prev)}
+                className={`scale-pill tabular-nums ${showScalePopover ? "active" : ""}`}
+                title="Calibrate building width and height in meters"
+              >
+                <Ruler size={11} />
+                <span>
+                  {widthMeters}m &times; {heightMeters}m
+                </span>
+              </button>
+
+              {showScalePopover && (
+                <div
+                  className="popover-panel popover-panel-left"
+                  role="dialog"
+                  aria-label="Floor plan dimensions"
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "#f8fafc" }}>
+                      Calibrate Floor Scale
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setShowScalePopover(false)}
+                      aria-label="Close scale calibration"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <label className="field-label">
+                      <span>Width (m)</span>
+                      <input
+                        type="number"
+                        min="5"
+                        max="150"
+                        step="1"
+                        value={widthMeters}
+                        onChange={(e) => {
+                          const val = Math.max(5, Math.min(150, Number(e.target.value) || 24));
+                          setWidthMeters(val);
+                        }}
+                        className="input input-sm tabular-nums"
+                      />
+                    </label>
+                    <label className="field-label">
+                      <span>Depth (m)</span>
+                      <input
+                        type="number"
+                        min="5"
+                        max="150"
+                        step="1"
+                        value={heightMeters}
+                        onChange={(e) => {
+                          const val = Math.max(5, Math.min(150, Number(e.target.value) || 18));
+                          setHeightMeters(val);
+                        }}
+                        className="input input-sm tabular-nums"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -863,85 +1101,37 @@ export default function App() {
         </div>
       </header>
 
-      {/* SUBTLE STATUS BANNER */}
-      {statusBanner && (
-        <div className="status-bar">
-          <div className="status-bar-left">
-            {statusBanner.type === "loading" ? (
-              <Loader2 size={13} color="#38bdf8" className="spin" style={{ flexShrink: 0 }} />
-            ) : statusBanner.type === "success" ? (
-              <CheckCircle2 size={13} color="#10b981" style={{ flexShrink: 0 }} />
-            ) : statusBanner.type === "error" ? (
-              <AlertCircle size={13} color="#f87171" style={{ flexShrink: 0 }} />
-            ) : (
-              <Info size={13} color="#38bdf8" style={{ flexShrink: 0 }} />
-            )}
-            <span className="status-bar-text" title={statusBanner.text}>
-              {statusBanner.text}
+      {/* MULTI-STORY BUILDING FLOOR MANAGER BAR (Shown when building has 2+ stories) */}
+      {floors.length > 1 && (
+        <div className="stories-bar">
+          <div className="stories-left">
+            <span className="stories-label">
+              <Building2 size={13} />
+              <span>Stories ({floors.length})</span>
             </span>
-          </div>
 
-          <div className="status-bar-right">
-            {lowConfidenceWallsCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const firstFlagged = lowConfidenceWalls[0];
-                  if (firstFlagged) handleSelectWall(firstFlagged.id);
-                }}
-                className="btn btn-xs btn-warn-subtle"
-                title="Jump to first low-confidence wall in Wall Inspector"
-              >
-                <AlertTriangle size={11} />
-                <span className="tabular-nums">
-                  {lowConfidenceWallsCount} flagged for review
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setStatusBanner(null)}
-              className="icon-btn"
-              style={{ width: 20, height: 20 }}
-              title="Dismiss status message"
-              aria-label="Dismiss status message"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* MULTI-STORY BUILDING FLOOR MANAGER BAR */}
-      <div className="stories-bar">
-        <div className="stories-left">
-          <span className="stories-label">
-            <Building2 size={13} />
-            <span>Stories ({floors.length})</span>
-          </span>
-
-          <div className="stories-list">
-            {floorsWithHeatmaps.map((f, idx) => {
-              const isActive = idx === safeFloorIndex;
-              return (
-                <div
-                  key={f.id}
-                  className={`floor-pill ${isActive ? "active" : ""}`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveFloorIndex(idx);
-                      setSelectedWallId(null);
-                    }}
-                    className="floor-pill-btn"
+            <div className="stories-list">
+              {floorsWithHeatmaps.map((f, idx) => {
+                const isActive = idx === safeFloorIndex;
+                return (
+                  <div
+                    key={f.id}
+                    className={`floor-pill ${isActive ? "active" : ""}`}
                   >
-                    <span>{f.name}</span>
-                    <span className="floor-pill-meta">
-                      {f.accessPoints.length} AP &middot; {f.stats.goodPercent}%
-                    </span>
-                  </button>
-                  {floors.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveFloorIndex(idx);
+                        setSelectedWallId(null);
+                        setSelectedApId(null);
+                      }}
+                      className="floor-pill-btn"
+                    >
+                      <span>{f.name}</span>
+                      <span className="floor-pill-meta">
+                        {f.accessPoints.length} AP &middot; {f.stats.goodPercent}%
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteFloor(idx)}
@@ -951,76 +1141,79 @@ export default function App() {
                     >
                       <X size={11} />
                     </button>
-                  )}
-                </div>
-              );
-            })}
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDuplicateFloor}
+              className="btn btn-xs btn-success-subtle"
+              title="Duplicate active floor as the next story above"
+            >
+              <CopyPlus size={12} />
+              <span>Duplicate</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAddBlankFloor}
+              className="btn btn-xs btn-secondary"
+              title="Add a blank upper story ready to upload a new 2D floor plan"
+            >
+              <Plus size={12} />
+              <span>Blank Floor</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleDuplicateFloor}
-            className="btn btn-xs btn-success-subtle"
-            title="Duplicate active floor as the next story above"
-          >
-            <CopyPlus size={12} />
-            <span>Duplicate</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleAddBlankFloor}
-            className="btn btn-xs btn-secondary"
-            title="Add a blank upper story ready to upload a new 2D floor plan"
-          >
-            <Plus size={12} />
-            <span>Blank Floor</span>
-          </button>
-        </div>
-
-        {/* Inter-Floor Slab Material & Bleed Controls */}
-        <div className="stories-right">
-          <label
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              fontSize: 11.5,
-              color: "#94a3b8",
-              whiteSpace: "nowrap",
-            }}
-          >
-            <Layers size={12} />
-            <span>Slab:</span>
-            <select
-              value={slabSpecId}
-              onChange={(e) => setSlabSpecId(e.target.value)}
-              className="select select-sm tabular-nums"
-              style={{ color: "#e2e8f0", fontWeight: 500 }}
+          {/* Inter-Floor Slab Material & Bleed Controls */}
+          <div className="stories-right">
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 11.5,
+                color: "#94a3b8",
+                whiteSpace: "nowrap",
+              }}
             >
-              {FLOOR_SLAB_SPECS.map((s) => (
-                <option key={s.slabId} value={s.slabId}>
-                  {s.name} (-{s.attenuationDb[rfBand]} dB)
-                </option>
-              ))}
-            </select>
-          </label>
+              <Layers size={12} />
+              <span>Slab:</span>
+              <select
+                value={slabSpecId}
+                onChange={(e) => setSlabSpecId(e.target.value)}
+                className="select select-sm tabular-nums"
+                style={{ color: "#e2e8f0", fontWeight: 500 }}
+              >
+                {FLOOR_SLAB_SPECS.map((s) => (
+                  <option key={s.slabId} value={s.slabId}>
+                    {s.name} (-{s.attenuationDb[rfBand]} dB)
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="checkbox-pill" title="Simulate 3D vertical Wi-Fi signal attenuation across floor slabs">
-            <input
-              type="checkbox"
-              checked={enableInterFloorRf}
-              onChange={(e) => setEnableInterFloorRf(e.target.checked)}
-            />
-            <span>Inter-Floor RF Bleed</span>
-          </label>
+            <label
+              className="checkbox-pill"
+              title="Simulate 3D vertical Wi-Fi signal attenuation across floor slabs"
+            >
+              <input
+                type="checkbox"
+                checked={enableInterFloorRf}
+                onChange={(e) => setEnableInterFloorRf(e.target.checked)}
+              />
+              <span>Inter-Floor RF Bleed</span>
+            </label>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* MAIN WORKSPACE */}
       <div className="workspace-body">
         {/* LEFT SIDEBAR: TABBED WALL INSPECTOR, ACCESS POINTS, WALL CATALOG */}
-        <aside className="sidebar">
+        <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""}`}>
           <div className="sidebar-tabs-wrap">
             <div className="sidebar-tabs" role="tablist" aria-label="Inspector sections">
               <button
@@ -1060,6 +1253,15 @@ export default function App() {
                 <span className="sidebar-tab-badge">{wallSpecs.length}</span>
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              className="icon-btn sidebar-collapse-btn"
+              title="Collapse inspector sidebar"
+              aria-label="Collapse inspector sidebar"
+            >
+              <PanelLeftClose size={15} />
+            </button>
           </div>
 
           <div className="sidebar-content">
@@ -1301,25 +1503,15 @@ export default function App() {
                   <span className="panel-title">
                     Wi-Fi Access Points ({accessPoints.length})
                   </span>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button
-                      type="button"
-                      onClick={handleAutoOptimizeAps}
-                      className="btn btn-xs btn-accent-subtle"
-                      title="Automatically reposition all APs for maximum floor coverage and signal strength"
-                    >
-                      <Wand2 size={11} />
-                      <span>Optimize</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTool("add_ap")}
-                      className="btn btn-xs btn-success"
-                    >
-                      <Plus size={12} />
-                      <span>Place AP</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTool("add_ap")}
+                    className="btn btn-xs btn-success"
+                    title="Place a new Wi-Fi Access Point (A)"
+                  >
+                    <Plus size={12} />
+                    <span>Place AP</span>
+                  </button>
                 </div>
 
                 {accessPoints.length === 0 ? (
@@ -1334,7 +1526,7 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {accessPoints.map((ap) => {
                       const skuProfile =
                         ENTERPRISE_AP_CATALOG.find((s) => s.sku === ap.sku) ||
@@ -1342,15 +1534,29 @@ export default function App() {
                       const radioSpec = skuProfile.radios[rfBand];
                       const isDirectional =
                         skuProfile.pattern?.type === "directional";
+                      const isExpanded = ap.id === selectedApId;
 
                       return (
-                        <div key={ap.id} className="card">
+                        <div
+                          key={ap.id}
+                          className={`card ${isExpanded ? "ap-card-selected" : ""}`}
+                        >
                           <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
+                            className="ap-card-row"
+                            onClick={() =>
+                              setSelectedApId((prev) =>
+                                prev === ap.id ? null : ap.id
+                              )
+                            }
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setSelectedApId((prev) =>
+                                  prev === ap.id ? null : ap.id
+                                );
+                              }
                             }}
                           >
                             <div
@@ -1361,6 +1567,11 @@ export default function App() {
                                 minWidth: 0,
                               }}
                             >
+                              {isExpanded ? (
+                                <ChevronDown size={13} color="#38bdf8" style={{ flexShrink: 0 }} />
+                              ) : (
+                                <ChevronRight size={13} color="#64748b" style={{ flexShrink: 0 }} />
+                              )}
                               <Wifi size={13} color="#10b981" style={{ flexShrink: 0 }} />
                               <strong
                                 style={{
@@ -1374,136 +1585,160 @@ export default function App() {
                                 {ap.name}
                               </strong>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAp(ap.id)}
-                              className="icon-btn icon-btn-danger"
-                              title={`Remove ${ap.name}`}
-                              aria-label={`Remove ${ap.name}`}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-
-                          {/* AP SKU Selector */}
-                          <select
-                            value={ap.sku || "NW-400"}
-                            onChange={(e) => {
-                              const nextSku = e.target.value;
-                              const nextProfile = ENTERPRISE_AP_CATALOG.find(
-                                (s) => s.sku === nextSku
-                              );
-                              handleUpdateAp(ap.id, {
-                                sku: nextSku,
-                                txPowerDbm:
-                                  nextProfile?.radios?.[rfBand]?.defaultTxDbm ??
-                                  20,
-                              });
-                            }}
-                            className="select select-sm"
-                            style={{
-                              width: "100%",
-                              color: "#38bdf8",
-                              fontWeight: 500,
-                            }}
-                          >
-                            {ENTERPRISE_AP_CATALOG.map((sku) => (
-                              <option key={sku.sku} value={sku.sku}>
-                                {sku.name}
-                              </option>
-                            ))}
-                          </select>
-
-                          {/* TX Power + Antenna Gain + EIRP */}
-                          <div
-                            className="tabular-nums"
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              fontSize: 11,
-                              color: "#94a3b8",
-                              gap: 6,
-                            }}
-                          >
-                            <label
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                              }}
-                            >
-                              <span>TX:</span>
-                              <input
-                                type="number"
-                                min="8"
-                                max={radioSpec?.maxTxDbm || 25}
-                                value={ap.txPowerDbm ?? 20}
-                                onChange={(e) =>
-                                  handleUpdateAp(ap.id, {
-                                    txPowerDbm: Number(e.target.value) || 18,
-                                  })
-                                }
-                                className="input input-sm input-num"
-                                style={{
-                                  width: 48,
-                                  color: "#34d399",
-                                  fontWeight: 600,
-                                }}
-                              />
-                              <span>dBm</span>
-                            </label>
-
-                            <span>
-                              Gain{" "}
-                              <strong style={{ color: "#e2e8f0" }}>
-                                +{radioSpec?.gainDbi} dBi
-                              </strong>
-                            </span>
-
-                            <span style={{ color: "#fbbf24" }}>
-                              EIRP{" "}
-                              <strong>
-                                +
-                                {(ap.txPowerDbm ?? 20) +
-                                  (radioSpec?.gainDbi ?? 4.5)}
-                              </strong>
-                            </span>
-                          </div>
-
-                          {/* Directional Azimuth Slider if NB-60D is selected */}
-                          {isDirectional && (
                             <div
                               style={{
                                 display: "flex",
                                 alignItems: "center",
-                                gap: 8,
-                                paddingTop: 2,
-                                fontSize: 11,
+                                gap: 6,
+                                flexShrink: 0,
                               }}
                             >
-                              <span
-                                className="tabular-nums"
-                                style={{ color: "#38bdf8", whiteSpace: "nowrap" }}
-                              >
-                                Beam ({ap.azimuthDeg ?? 0}&deg;)
-                              </span>
-                              <input
-                                type="range"
-                                min="0"
-                                max="359"
-                                value={ap.azimuthDeg ?? 0}
-                                onChange={(e) =>
-                                  handleUpdateAp(ap.id, {
-                                    azimuthDeg: Number(e.target.value),
-                                  })
-                                }
-                                style={{
-                                  flex: 1,
-                                  accentColor: "#38bdf8",
+                              {!isExpanded && (
+                                <span
+                                  className="tabular-nums"
+                                  style={{ fontSize: 10.5, color: "#94a3b8" }}
+                                >
+                                  {skuProfile.sku} &middot; {ap.txPowerDbm ?? 20} dBm
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteAp(ap.id);
                                 }}
-                              />
+                                className="icon-btn icon-btn-danger"
+                                title={`Remove ${ap.name}`}
+                                aria-label={`Remove ${ap.name}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
                             </div>
+                          </div>
+
+                          {isExpanded && (
+                            <>
+                              {/* AP SKU Selector */}
+                              <select
+                                value={ap.sku || "NW-400"}
+                                onChange={(e) => {
+                                  const nextSku = e.target.value;
+                                  const nextProfile = ENTERPRISE_AP_CATALOG.find(
+                                    (s) => s.sku === nextSku
+                                  );
+                                  handleUpdateAp(ap.id, {
+                                    sku: nextSku,
+                                    txPowerDbm:
+                                      nextProfile?.radios?.[rfBand]?.defaultTxDbm ??
+                                      20,
+                                  });
+                                }}
+                                className="select select-sm"
+                                style={{
+                                  width: "100%",
+                                  color: "#38bdf8",
+                                  fontWeight: 500,
+                                }}
+                              >
+                                {ENTERPRISE_AP_CATALOG.map((sku) => (
+                                  <option key={sku.sku} value={sku.sku}>
+                                    {sku.name}
+                                  </option>
+                                ))}
+                              </select>
+
+                              {/* TX Power + Antenna Gain + EIRP */}
+                              <div
+                                className="tabular-nums"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  fontSize: 11,
+                                  color: "#94a3b8",
+                                  gap: 6,
+                                }}
+                              >
+                                <label
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                  }}
+                                >
+                                  <span>TX:</span>
+                                  <input
+                                    type="number"
+                                    min="8"
+                                    max={radioSpec?.maxTxDbm || 25}
+                                    value={ap.txPowerDbm ?? 20}
+                                    onChange={(e) =>
+                                      handleUpdateAp(ap.id, {
+                                        txPowerDbm: Number(e.target.value) || 18,
+                                      })
+                                    }
+                                    className="input input-sm input-num"
+                                    style={{
+                                      width: 48,
+                                      color: "#34d399",
+                                      fontWeight: 600,
+                                    }}
+                                  />
+                                  <span>dBm</span>
+                                </label>
+
+                                <span>
+                                  Gain{" "}
+                                  <strong style={{ color: "#e2e8f0" }}>
+                                    +{radioSpec?.gainDbi} dBi
+                                  </strong>
+                                </span>
+
+                                <span style={{ color: "#fbbf24" }}>
+                                  EIRP{" "}
+                                  <strong>
+                                    +
+                                    {(ap.txPowerDbm ?? 20) +
+                                      (radioSpec?.gainDbi ?? 4.5)}
+                                  </strong>
+                                </span>
+                              </div>
+
+                              {/* Directional Azimuth Slider if NB-60D is selected */}
+                              {isDirectional && (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 8,
+                                    paddingTop: 2,
+                                    fontSize: 11,
+                                  }}
+                                >
+                                  <span
+                                    className="tabular-nums"
+                                    style={{ color: "#38bdf8", whiteSpace: "nowrap" }}
+                                  >
+                                    Beam ({ap.azimuthDeg ?? 0}&deg;)
+                                  </span>
+                                  <input
+                                    type="range"
+                                    min="0"
+                                    max="359"
+                                    value={ap.azimuthDeg ?? 0}
+                                    onChange={(e) =>
+                                      handleUpdateAp(ap.id, {
+                                        azimuthDeg: Number(e.target.value),
+                                      })
+                                    }
+                                    style={{
+                                      flex: 1,
+                                      accentColor: "#38bdf8",
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </>
                           )}
                         </div>
                       );
@@ -1778,47 +2013,135 @@ export default function App() {
           </div>
         </aside>
 
-        {/* CENTER / RIGHT: RF TOOLBAR + QUICK WALL BAR + 2D/3D VIEWPORTS */}
+        {/* CENTER / RIGHT: RF TOOLBAR + QUICK WALL BAR (WHEN SIDEBAR COLLAPSED) + 2D/3D VIEWPORTS */}
         <main className="workspace-main">
           {/* RF & CANVAS SUB-TOOLBAR */}
           <div className="rf-toolbar">
             <div className="rf-toolbar-group">
-              {/* Tool Segmented Control */}
-              <div className="segmented" role="group" aria-label="2D editing tool">
-                {[
-                  {
-                    id: "select",
-                    label: "Select",
-                    title: "Select wall / Probe live RF signal",
-                    Icon: MousePointer2,
-                  },
-                  {
-                    id: "draw_wall",
-                    label: "Draw Wall",
-                    title: "Draw a new wall segment on the 2D plan",
-                    Icon: PenTool,
-                  },
-                  {
-                    id: "add_ap",
-                    label: "Place AP",
-                    title: "Click on the 2D plan to add a Wi-Fi Access Point",
-                    Icon: Radio,
-                  },
-                ].map(({ id, label, title, Icon }) => (
+              {sidebarCollapsed && (
+                <>
                   <button
-                    key={id}
                     type="button"
-                    onClick={() => setActiveTool(id)}
-                    title={title}
-                    className={`segmented-item ${
-                      activeTool === id ? "active" : ""
+                    onClick={() => setSidebarCollapsed(false)}
+                    className="btn btn-sm btn-secondary"
+                    title="Expand inspector sidebar"
+                  >
+                    <PanelLeftOpen size={13} />
+                    <span>Inspector</span>
+                  </button>
+                  <div className="header-divider" />
+                </>
+              )}
+
+              {/* Progressive Multi-Story Control when only 1 floor exists */}
+              {floors.length === 1 && (
+                <>
+                  <div className="popover-anchor" ref={addFloorPopoverRef}>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddFloorPopover((prev) => !prev)}
+                      className={`btn btn-sm ${
+                        showAddFloorPopover ? "btn-accent-subtle" : "btn-secondary"
+                      }`}
+                      title="Add upper stories to simulate a multi-story building"
+                    >
+                      <Building2 size={12} />
+                      <span>Floor 1</span>
+                      <Plus size={11} />
+                    </button>
+
+                    {showAddFloorPopover && (
+                      <div
+                        className="popover-panel popover-panel-left"
+                        role="dialog"
+                        aria-label="Add floor options"
+                        style={{ width: 220, padding: 8, gap: 6 }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAddFloorPopover(false);
+                            handleDuplicateFloor();
+                          }}
+                          className="btn btn-sm btn-success-subtle"
+                          style={{ justifyContent: "flex-start" }}
+                        >
+                          <CopyPlus size={13} />
+                          <span>Duplicate as Floor 2</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAddFloorPopover(false);
+                            handleAddBlankFloor();
+                          }}
+                          className="btn btn-sm btn-secondary"
+                          style={{ justifyContent: "flex-start" }}
+                        >
+                          <Plus size={13} />
+                          <span>Add Blank Floor 2</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="header-divider" />
+                </>
+              )}
+
+              {/* Undo / Redo */}
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoStack.length === 0}
+                  className="icon-btn"
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                >
+                  <Undo2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={redoStack.length === 0}
+                  className="icon-btn"
+                  title="Redo (Ctrl+Y)"
+                  aria-label="Redo"
+                >
+                  <Redo2 size={14} />
+                </button>
+              </div>
+
+              <div className="header-divider" />
+
+              {/* Frequency Band Switcher */}
+              <div className="segmented" role="group" aria-label="Wi-Fi RF Band">
+                {["2.4GHz", "5GHz", "6GHz"].map((band) => (
+                  <button
+                    key={band}
+                    type="button"
+                    onClick={() => setRfBand(band)}
+                    className={`segmented-item tabular-nums ${
+                      rfBand === band ? "active-success" : ""
                     }`}
                   >
-                    <Icon size={12} />
-                    <span>{label}</span>
+                    {band}
                   </button>
                 ))}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowHeatmap((prev) => !prev)}
+                className={`btn btn-sm ${
+                  showHeatmap ? "btn-success-subtle" : "btn-secondary"
+                }`}
+                aria-pressed={showHeatmap}
+                title="Toggle live RF propagation heatmap overlay"
+              >
+                <Flame size={12} />
+                <span>Heatmap</span>
+              </button>
 
               <div className="header-divider" />
 
@@ -1853,91 +2176,121 @@ export default function App() {
                 <span>RF Advisor</span>
               </button>
 
-              <div className="header-divider" />
-
-              {/* Frequency Band Switcher */}
-              <div className="segmented" role="group" aria-label="Wi-Fi RF Band">
-                {["2.4GHz", "5GHz", "6GHz"].map((band) => (
-                  <button
-                    key={band}
-                    type="button"
-                    onClick={() => setRfBand(band)}
-                    className={`segmented-item tabular-nums ${
-                      rfBand === band ? "active-success" : ""
-                    }`}
-                  >
-                    {band}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowHeatmap((prev) => !prev)}
-                className={`btn btn-sm ${
-                  showHeatmap ? "btn-success-subtle" : "btn-secondary"
-                }`}
-                aria-pressed={showHeatmap}
-                title="Toggle live RF propagation heatmap overlay"
-              >
-                <Flame size={12} />
-                <span>Heatmap</span>
-              </button>
+              {lowConfidenceWallsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstFlagged = lowConfidenceWalls[0];
+                    if (firstFlagged) {
+                      setSidebarCollapsed(false);
+                      handleSelectWall(firstFlagged.id);
+                    }
+                  }}
+                  className="btn btn-xs btn-warn-subtle"
+                  title="Jump to first low-confidence wall in Wall Inspector"
+                >
+                  <AlertTriangle size={11} />
+                  <span className="tabular-nums">{lowConfidenceWallsCount} flagged</span>
+                </button>
+              )}
             </div>
 
-            {/* Live Enterprise Coverage KPIs */}
-            <div className="kpi-strip">
-              <div
-                className="kpi-pill"
-                title="Good coverage: RSSI ≥ -65 dBm"
-              >
-                <span className="kpi-dot" style={{ background: "#10b981" }} />
-                <span>Good</span>
-                <span className="kpi-val" style={{ color: "#34d399" }}>
-                  {stats.goodPercent}%
+            {/* Compact Coverage Meter with Hover Breakdown */}
+            <div className="coverage-meter-wrap" tabIndex={0}>
+              <div className="coverage-meter" aria-label="Floor Wi-Fi coverage summary">
+                <div className="coverage-bar" aria-hidden="true">
+                  <div
+                    style={{
+                      width: `${stats.goodPercent}%`,
+                      background: "#10b981",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${stats.fairPercent}%`,
+                      background: "#f59e0b",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${stats.deadZonePercent}%`,
+                      background: "#ef4444",
+                    }}
+                  />
+                </div>
+                <span className="kpi-val tabular-nums" style={{ color: "#34d399" }}>
+                  {stats.goodPercent}% Good
                 </span>
               </div>
 
-              <div
-                className="kpi-pill"
-                title="Fair coverage: RSSI -65 to -75 dBm"
-              >
-                <span className="kpi-dot" style={{ background: "#f59e0b" }} />
-                <span>Fair</span>
-                <span className="kpi-val" style={{ color: "#fbbf24" }}>
-                  {stats.fairPercent}%
-                </span>
-              </div>
-
-              <div
-                className="kpi-pill"
-                title="Weak / dead zone: RSSI < -75 dBm"
-              >
-                <span className="kpi-dot" style={{ background: "#ef4444" }} />
-                <span>Weak</span>
-                <span className="kpi-val" style={{ color: "#f87171" }}>
-                  {stats.deadZonePercent}%
-                </span>
-              </div>
-
-              <div className="legend-pill tabular-nums" title="RSSI signal scale (-85 to -40 dBm)">
-                <span>-85</span>
+              <div className="coverage-popover tabular-nums">
                 <div
                   style={{
-                    width: 40,
-                    height: 6,
-                    borderRadius: 999,
-                    background:
-                      "linear-gradient(90deg, #b91c1c, #f97316, #facc15, #10b981)",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: "#f8fafc",
+                    display: "flex",
+                    justifyContent: "space-between",
                   }}
-                />
-                <span>-40 dBm</span>
+                >
+                  <span>{rfBand} Coverage Breakdown</span>
+                  <span style={{ color: "#38bdf8" }}>{stats.avgRssiDbm} dBm avg</span>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="kpi-pill">
+                      <span className="kpi-dot" style={{ background: "#10b981" }} />
+                      Good (&ge; -65 dBm)
+                    </span>
+                    <strong style={{ color: "#34d399" }}>{stats.goodPercent}%</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="kpi-pill">
+                      <span className="kpi-dot" style={{ background: "#f59e0b" }} />
+                      Fair (-65 to -75 dBm)
+                    </span>
+                    <strong style={{ color: "#fbbf24" }}>{stats.fairPercent}%</strong>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span className="kpi-pill">
+                      <span className="kpi-dot" style={{ background: "#ef4444" }} />
+                      Weak (&lt; -75 dBm)
+                    </span>
+                    <strong style={{ color: "#f87171" }}>{stats.deadZonePercent}%</strong>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    borderTop: "1px solid #1f2937",
+                    paddingTop: 7,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 10.5,
+                    color: "#94a3b8",
+                  }}
+                >
+                  <span>-85 dBm</span>
+                  <div
+                    style={{
+                      flex: 1,
+                      height: 6,
+                      margin: "0 8px",
+                      borderRadius: 999,
+                      background:
+                        "linear-gradient(90deg, #b91c1c, #f97316, #facc15, #10b981)",
+                    }}
+                  />
+                  <span>-40 dBm</span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* SLIM QUICK WALL TYPE SWITCHER BAR WHEN A WALL IS SELECTED */}
-          {selectedWall && (
+          {/* SLIM QUICK WALL TYPE SWITCHER BAR (Shown only when sidebar is collapsed) */}
+          {selectedWall && sidebarCollapsed && (
             <div className="wall-quick-bar">
               <div className="wall-quick-specs">
                 <span
@@ -2058,15 +2411,16 @@ export default function App() {
           )}
 
           {/* 2D AND/OR 3D VIEWPORT */}
-          <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}>
+          <div
+            ref={splitContainerRef}
+            style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}
+          >
             {(viewMode === "split" || viewMode === "2d") && (
               <div
                 style={{
-                  flex: 1,
+                  flex: viewMode === "split" ? `0 0 ${splitRatio * 100}%` : 1,
                   minWidth: 0,
                   height: "100%",
-                  borderRight:
-                    viewMode === "split" ? "1px solid #1f2937" : "none",
                   position: "relative",
                 }}
               >
@@ -2088,15 +2442,33 @@ export default function App() {
                   showHeatmap={showHeatmap}
                   selectedWallId={selectedWallId}
                   onSelectWall={handleSelectWall}
+                  selectedApId={selectedApId}
+                  onSelectAp={handleSelectAp}
                   onUpdateWall={handleUpdateWall}
                   onAddWall={handleAddWall}
                   onUpdateAp={handleUpdateAp}
                   onAddAp={handleAddAp}
                   onDeleteAp={handleDeleteAp}
                   activeTool={activeTool}
+                  onSelectTool={setActiveTool}
                   defaultDrawSpecId={defaultDrawSpecId}
                 />
               </div>
+            )}
+
+            {viewMode === "split" && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize 2D and 3D panes"
+                title="Drag to resize panes · Double-click to reset 50/50"
+                className={`split-resizer ${isDraggingSplit ? "dragging" : ""}`}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setIsDraggingSplit(true);
+                }}
+                onDoubleClick={() => setSplitRatio(0.5)}
+              />
             )}
 
             {(viewMode === "split" || viewMode === "3d") && (
@@ -2132,6 +2504,34 @@ export default function App() {
           </div>
         </main>
       </div>
+
+      {/* FLOATING TOAST NOTIFICATIONS */}
+      {statusBanner && (
+        <div className="toast-container" role="status" aria-live="polite">
+          <div className={`toast-card toast-${statusBanner.type || "info"}`}>
+            {statusBanner.type === "loading" ? (
+              <Loader2 size={15} color="#38bdf8" className="spin" style={{ flexShrink: 0, marginTop: 2 }} />
+            ) : statusBanner.type === "success" ? (
+              <CheckCircle2 size={15} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} />
+            ) : statusBanner.type === "error" ? (
+              <AlertCircle size={15} color="#f87171" style={{ flexShrink: 0, marginTop: 2 }} />
+            ) : (
+              <Info size={15} color="#38bdf8" style={{ flexShrink: 0, marginTop: 2 }} />
+            )}
+            <span style={{ flex: 1 }}>{statusBanner.text}</span>
+            <button
+              type="button"
+              onClick={() => setStatusBanner(null)}
+              className="icon-btn"
+              style={{ width: 20, height: 20, flexShrink: 0 }}
+              title="Dismiss notification"
+              aria-label="Dismiss notification"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* AI RF COVERAGE & SPEED ADVISOR MODAL */}
       <RfAdvisorModal

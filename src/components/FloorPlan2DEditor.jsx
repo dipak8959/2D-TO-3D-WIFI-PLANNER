@@ -1,12 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  HelpCircle,
+  MousePointer2,
+  PenTool,
+  Radio,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { probeRfAtPoint } from "../services/rfPropagationEngine.js";
 import { ENTERPRISE_AP_CATALOG } from "../services/sampleFloorPlans.js";
 import RfCursorTooltip from "./RfCursorTooltip.jsx";
 
 /**
  * Interactive 2D SVG + Canvas Floor Plan Editor
- * - Displays live Cursor RF Signal Probe Tooltip + visual Line-of-Sight ray from serving AP
+ * - Displays live Cursor RF Signal Probe Tooltip + multi-AP connection lines
  * - Allows clicking walls to override Custom Wall Specs or toggle doorways
  * - Supports dragging wall vertices or drawing new walls
  * - Supports dragging Wi-Fi Access Points and visualizing directional beams
@@ -29,12 +37,15 @@ export default function FloorPlan2DEditor({
   showHeatmap,
   selectedWallId,
   onSelectWall,
+  selectedApId,
+  onSelectAp,
   onUpdateWall,
   onAddWall,
   onUpdateAp,
   onAddAp,
   onDeleteAp,
   activeTool = "select",
+  onSelectTool,
   defaultDrawSpecId = "int_drywall",
 }) {
   const svgRef = useRef(null);
@@ -43,7 +54,7 @@ export default function FloorPlan2DEditor({
   const [cursorProbe, setCursorProbe] = useState(null);
   const [hoveredWallId, setHoveredWallId] = useState(null);
   const [hoveredApId, setHoveredApId] = useState(null);
-  const [hoveredControl, setHoveredControl] = useState(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [viewBox, setViewBox] = useState({ x: 0, y: 0, w: 1000, h: 1000 });
   const viewBoxRef = useRef(viewBox);
   viewBoxRef.current = viewBox;
@@ -155,6 +166,7 @@ export default function FloorPlan2DEditor({
 
     if (e.target === svgRef.current || e.target.tagName === "image") {
       onSelectWall?.(null);
+      onSelectAp?.(null);
     }
   };
 
@@ -257,6 +269,7 @@ export default function FloorPlan2DEditor({
     }
     if (dragState?.type === "pan" && !dragState.moved) {
       onSelectWall?.(null);
+      onSelectAp?.(null);
     }
     setDragState(null);
   };
@@ -276,39 +289,72 @@ export default function FloorPlan2DEditor({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "16px 16px 44px 16px",
+        padding: 14,
         boxSizing: "border-box",
         overflow: "hidden",
         userSelect: "none",
       }}
     >
+      {/* Top-Left Floating 2D Editing Tool Rail */}
+      {onSelectTool && (
+        <div
+          className="canvas-tool-rail"
+          role="toolbar"
+          aria-label="2D canvas tools"
+        >
+          {[
+            {
+              id: "select",
+              label: "Select & Probe (V)",
+              kbd: "V",
+              Icon: MousePointer2,
+            },
+            {
+              id: "draw_wall",
+              label: "Draw Wall (W)",
+              kbd: "W",
+              Icon: PenTool,
+            },
+            {
+              id: "add_ap",
+              label: "Place AP (A)",
+              kbd: "A",
+              Icon: Radio,
+            },
+          ].map(({ id, label, kbd, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSelectTool(id)}
+              title={label}
+              aria-label={label}
+              aria-pressed={activeTool === id}
+              className={`canvas-tool-btn ${activeTool === id ? "active" : ""}`}
+            >
+              <Icon size={15} strokeWidth={2.1} />
+              <span className="kbd-hint">{kbd}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Top-Right 2D Zoom Controls */}
       <div
+        className="canvas-glass-pill"
         style={{
           position: "absolute",
           top: 12,
           right: 12,
           zIndex: 20,
-          display: "flex",
-          alignItems: "center",
           gap: 2,
-          background: "rgba(15, 23, 42, 0.88)",
-          backdropFilter: "blur(10px)",
-          border: "1px solid rgba(148, 163, 184, 0.2)",
-          borderRadius: 10,
           padding: 4,
-          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
         }}
       >
         <button
+          type="button"
           onClick={() => applyZoom(1.25)}
           disabled={viewBox.w >= 1000}
-          onMouseEnter={() => setHoveredControl("zoom-out")}
-          onMouseLeave={() => setHoveredControl(null)}
-          style={getZoomBtnStyle(
-            hoveredControl === "zoom-out",
-            viewBox.w >= 1000
-          )}
+          className="canvas-icon-btn"
           title="Zoom Out"
           aria-label="Zoom Out"
         >
@@ -328,14 +374,10 @@ export default function FloorPlan2DEditor({
           {zoomPercent}%
         </span>
         <button
+          type="button"
           onClick={() => applyZoom(0.8)}
           disabled={viewBox.w <= 165}
-          onMouseEnter={() => setHoveredControl("zoom-in")}
-          onMouseLeave={() => setHoveredControl(null)}
-          style={getZoomBtnStyle(
-            hoveredControl === "zoom-in",
-            viewBox.w <= 165
-          )}
+          className="canvas-icon-btn"
           title="Zoom In"
           aria-label="Zoom In"
         >
@@ -352,17 +394,9 @@ export default function FloorPlan2DEditor({
               }}
             />
             <button
+              type="button"
               onClick={() => setViewBox({ x: 0, y: 0, w: 1000, h: 1000 })}
-              onMouseEnter={() => setHoveredControl("zoom-reset")}
-              onMouseLeave={() => setHoveredControl(null)}
-              style={{
-                ...getZoomBtnStyle(hoveredControl === "zoom-reset", false),
-                width: "auto",
-                padding: "0 8px",
-                gap: 4,
-                fontSize: 11,
-                fontWeight: 600,
-              }}
+              className="canvas-icon-btn canvas-icon-btn-wide"
               title="Reset Zoom"
             >
               <RotateCcw size={12} strokeWidth={2.2} />
@@ -751,6 +785,7 @@ export default function FloorPlan2DEditor({
           const skuProfile = skuMap.get(ap.sku);
           const isDirectional = skuProfile?.pattern?.type === "directional";
           const isApHovered = hoveredApId === ap.id;
+          const isApSelected = selectedApId === ap.id;
           const azRad = ((ap.azimuthDeg ?? 0) * Math.PI) / 180;
           const halfBw =
             ((skuProfile?.pattern?.horizontalBeamwidthDeg || 60) *
@@ -777,6 +812,7 @@ export default function FloorPlan2DEditor({
               }
               onPointerDown={(e) => {
                 e.stopPropagation();
+                onSelectAp?.(ap.id);
                 setDragState({ type: "ap", apId: ap.id });
               }}
             >
@@ -797,21 +833,23 @@ export default function FloorPlan2DEditor({
 
               {/* Subtle RF Halo Ring */}
               <circle
-                r={isApHovered ? 26 : 24}
+                r={isApSelected || isApHovered ? 26 : 24}
                 fill={
-                  isApHovered
+                  isApSelected
+                    ? "rgba(56, 189, 248, 0.22)"
+                    : isApHovered
                     ? "rgba(16, 185, 129, 0.24)"
                     : "rgba(16, 185, 129, 0.14)"
                 }
-                stroke="#10b981"
-                strokeWidth={isApHovered ? 2.2 : 1.6}
-                strokeDasharray="4 3"
+                stroke={isApSelected ? "#38bdf8" : "#10b981"}
+                strokeWidth={isApSelected || isApHovered ? 2.2 : 1.6}
+                strokeDasharray={isApSelected ? "none" : "4 3"}
               />
               {/* AP Core Badge */}
               <circle
                 r={13.5}
                 fill="#059669"
-                stroke="#ffffff"
+                stroke={isApSelected ? "#38bdf8" : "#ffffff"}
                 strokeWidth={2.2}
               />
               <text
@@ -834,7 +872,9 @@ export default function FloorPlan2DEditor({
                 rx="6"
                 fill="rgba(15, 23, 42, 0.92)"
                 stroke={
-                  isApHovered
+                  isApSelected
+                    ? "rgba(56, 189, 248, 0.85)"
+                    : isApHovered
                     ? "rgba(56, 189, 248, 0.6)"
                     : "rgba(148, 163, 184, 0.35)"
                 }
@@ -901,58 +941,44 @@ export default function FloorPlan2DEditor({
         />
       )}
 
-      {/* Slim Bottom Helper Pill */}
-      <div
-        style={{
-          position: "absolute",
-          bottom: 10,
-          left: 12,
-          background: "rgba(15, 23, 42, 0.84)",
-          backdropFilter: "blur(10px)",
-          border: "1px solid rgba(148, 163, 184, 0.18)",
-          borderRadius: 999,
-          padding: "4px 12px",
-          fontSize: 11,
-          color: "#94a3b8",
-          boxShadow: "0 4px 16px rgba(0, 0, 0, 0.28)",
-          pointerEvents: "none",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          maxWidth: "calc(100% - 24px)",
-          overflow: "hidden",
-          whiteSpace: "nowrap",
-        }}
-      >
-        <span style={{ color: "#e2e8f0", fontWeight: 600 }}>2D</span>
-        <span style={{ opacity: 0.4 }}>·</span>
-        <span>Scroll to Zoom</span>
-        <span style={{ opacity: 0.4 }}>·</span>
-        <span>Drag to Pan</span>
-        <span style={{ opacity: 0.4 }}>·</span>
-        <span>Hover for RF Probe</span>
-        <span style={{ opacity: 0.4 }}>·</span>
-        <span>Click walls to edit</span>
+      {/* Subtle Bottom-Left Help ? Popover */}
+      <div className={`canvas-help-anchor ${helpOpen ? "open" : ""}`}>
+        <button
+          type="button"
+          onClick={() => setHelpOpen((prev) => !prev)}
+          onBlur={() => setHelpOpen(false)}
+          className={`canvas-help-btn ${helpOpen ? "active" : ""}`}
+          title="2D Controls & Shortcuts"
+          aria-label="2D Controls & Shortcuts"
+        >
+          <HelpCircle size={15} />
+        </button>
+        <div className="canvas-help-popover">
+          <div style={{ fontWeight: 600, color: "#f8fafc", marginBottom: 2 }}>
+            2D Viewport Controls
+          </div>
+          <div className="canvas-help-row">
+            <span>Tools: Select / Wall / AP</span>
+            <span className="canvas-help-key">V / W / A</span>
+          </div>
+          <div className="canvas-help-row">
+            <span>Zoom in / out</span>
+            <span className="canvas-help-key">Scroll</span>
+          </div>
+          <div className="canvas-help-row">
+            <span>Pan zoomed canvas</span>
+            <span className="canvas-help-key">Drag / Shift+Drag</span>
+          </div>
+          <div className="canvas-help-row">
+            <span>Delete selected item</span>
+            <span className="canvas-help-key">Del</span>
+          </div>
+          <div className="canvas-help-row">
+            <span>Undo / Redo</span>
+            <span className="canvas-help-key">Ctrl+Z / Ctrl+Y</span>
+          </div>
+        </div>
       </div>
     </div>
   );
-}
-
-function getZoomBtnStyle(isHovered, isDisabled) {
-  return {
-    width: 26,
-    height: 26,
-    borderRadius: 7,
-    border: "1px solid transparent",
-    background:
-      isHovered && !isDisabled ? "rgba(56, 189, 248, 0.16)" : "transparent",
-    color: isDisabled ? "#475569" : isHovered ? "#f8fafc" : "#cbd5e1",
-    cursor: isDisabled ? "not-allowed" : "pointer",
-    opacity: isDisabled ? 0.45 : 1,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 0,
-    transition: "background 120ms ease, color 120ms ease",
-  };
 }

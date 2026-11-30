@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   Eye,
+  HelpCircle,
   Layers,
   MapPin,
   Orbit,
@@ -64,7 +65,7 @@ export default function FloorPlan3DViewer({
 
   const [cursorProbe, setCursorProbe] = useState(null);
   const [standingProbe, setStandingProbe] = useState(null);
-  const [hoveredBtn, setHoveredBtn] = useState(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   // Keep latest props in refs for raycasting & animation loop
   const latestPropsRef = useRef({
@@ -1031,30 +1032,24 @@ export default function FloorPlan3DViewer({
         }}
       >
         {/* Camera Mode Segmented Pill */}
-        <div style={glassPillStyle}>
+        <div className="canvas-glass-pill">
           <button
+            type="button"
             onClick={() => setCameraMode("orbit")}
-            onMouseEnter={() => setHoveredBtn("cam-orbit")}
-            onMouseLeave={() => setHoveredBtn(null)}
-            style={getModeBtnStyle({
-              isActive: cameraMode === "orbit",
-              isHovered: hoveredBtn === "cam-orbit",
-              activeBg: "#0284c7",
-            })}
+            className={`canvas-mode-btn ${
+              cameraMode === "orbit" ? "active-sky" : ""
+            }`}
             title="Bird's-Eye Orbit Overview"
           >
             <Orbit size={13} strokeWidth={2.1} />
             <span>Orbit</span>
           </button>
           <button
+            type="button"
             onClick={() => setCameraMode("walk")}
-            onMouseEnter={() => setHoveredBtn("cam-walk")}
-            onMouseLeave={() => setHoveredBtn(null)}
-            style={getModeBtnStyle({
-              isActive: cameraMode === "walk",
-              isHovered: hoveredBtn === "cam-walk",
-              activeBg: "#059669",
-            })}
+            className={`canvas-mode-btn ${
+              cameraMode === "walk" ? "active-emerald" : ""
+            }`}
             title="First-Person 360° Walk-Through"
           >
             <Eye size={13} strokeWidth={2.1} />
@@ -1064,19 +1059,15 @@ export default function FloorPlan3DViewer({
 
         {/* Multi-Story Stack Mode Switcher (shown when building has 2+ floors) */}
         {floors && floors.length > 1 && (
-          <div style={glassPillStyle}>
+          <div className="canvas-glass-pill">
             {storyOptions.map(({ id, label, Icon }) => (
               <button
                 key={id}
+                type="button"
                 onClick={() => setStoryViewMode(id)}
-                onMouseEnter={() => setHoveredBtn(`story-${id}`)}
-                onMouseLeave={() => setHoveredBtn(null)}
-                style={getModeBtnStyle({
-                  isActive: storyViewMode === id,
-                  isHovered: hoveredBtn === `story-${id}`,
-                  activeBg: "#6366f1",
-                  compact: true,
-                })}
+                className={`canvas-mode-btn compact ${
+                  storyViewMode === id ? "active-indigo" : ""
+                }`}
               >
                 <Icon size={12} strokeWidth={2.1} />
                 <span>{label}</span>
@@ -1101,41 +1092,18 @@ export default function FloorPlan3DViewer({
             pointerEvents: "auto",
           }}
         >
-          {rooms.map((r, i) => {
-            const isRoomHovered = hoveredBtn === `room-${i}`;
-            return (
-              <button
-                key={i}
-                onClick={() => jumpToRoom(r)}
-                onMouseEnter={() => setHoveredBtn(`room-${i}`)}
-                onMouseLeave={() => setHoveredBtn(null)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  background: isRoomHovered
-                    ? "rgba(30, 41, 59, 0.94)"
-                    : "rgba(15, 23, 42, 0.88)",
-                  backdropFilter: "blur(10px)",
-                  border: isRoomHovered
-                    ? "1px solid rgba(56, 189, 248, 0.45)"
-                    : "1px solid rgba(148, 163, 184, 0.2)",
-                  color: isRoomHovered ? "#f8fafc" : "#e2e8f0",
-                  padding: "4px 9px",
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  boxShadow: "0 4px 14px rgba(0, 0, 0, 0.28)",
-                  transition: "background 120ms ease, border-color 120ms ease",
-                }}
-                title={`Teleport inside ${r.name}`}
-              >
-                <MapPin size={11.5} strokeWidth={2.2} color="#38bdf8" />
-                <span>{r.name}</span>
-              </button>
-            );
-          })}
+          {rooms.map((r, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => jumpToRoom(r)}
+              className="canvas-room-chip"
+              title={`Teleport inside ${r.name}`}
+            >
+              <MapPin size={11.5} strokeWidth={2.2} color="#38bdf8" />
+              <span>{r.name}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -1262,89 +1230,59 @@ export default function FloorPlan3DViewer({
         />
       )}
 
-      {/* Slim Bottom Controls Helper Pill */}
-      <div
-        style={{
-          position: "absolute",
-          bottom: 10,
-          left: 12,
-          background: "rgba(15, 23, 42, 0.84)",
-          backdropFilter: "blur(10px)",
-          border: "1px solid rgba(148, 163, 184, 0.18)",
-          borderRadius: 999,
-          padding: "4px 12px",
-          fontSize: 11,
-          color: "#94a3b8",
-          boxShadow: "0 4px 16px rgba(0, 0, 0, 0.28)",
-          pointerEvents: "none",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          maxWidth: "calc(100% - 24px)",
-          overflow: "hidden",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {cameraMode === "walk" ? (
-          <>
-            <span style={{ color: "#e2e8f0", fontWeight: 600 }}>360° Walk</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Drag to Look</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>WASD / Arrows to Move</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Click Floor to Glide</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Scroll to Step</span>
-          </>
-        ) : (
-          <>
-            <span style={{ color: "#e2e8f0", fontWeight: 600 }}>3D Orbit</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Hover floor for RF Probe</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Left-drag Orbit</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Right-drag Pan</span>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span>Click wall to edit</span>
-          </>
-        )}
+      {/* Subtle Bottom-Left Help ? Popover */}
+      <div className={`canvas-help-anchor ${helpOpen ? "open" : ""}`}>
+        <button
+          type="button"
+          onClick={() => setHelpOpen((prev) => !prev)}
+          onBlur={() => setHelpOpen(false)}
+          className={`canvas-help-btn ${helpOpen ? "active" : ""}`}
+          title="3D Viewport Controls"
+          aria-label="3D Viewport Controls"
+        >
+          <HelpCircle size={15} />
+        </button>
+        <div className="canvas-help-popover">
+          <div style={{ fontWeight: 600, color: "#f8fafc", marginBottom: 2 }}>
+            {cameraMode === "walk" ? "360° Walk Controls" : "3D Orbit Controls"}
+          </div>
+          {cameraMode === "walk" ? (
+            <>
+              <div className="canvas-help-row">
+                <span>Look around 360°</span>
+                <span className="canvas-help-key">Drag</span>
+              </div>
+              <div className="canvas-help-row">
+                <span>Move / step</span>
+                <span className="canvas-help-key">WASD / Scroll</span>
+              </div>
+              <div className="canvas-help-row">
+                <span>Glide to point</span>
+                <span className="canvas-help-key">Click Floor</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="canvas-help-row">
+                <span>Orbit camera</span>
+                <span className="canvas-help-key">Left-Drag</span>
+              </div>
+              <div className="canvas-help-row">
+                <span>Pan camera</span>
+                <span className="canvas-help-key">Right-Drag</span>
+              </div>
+              <div className="canvas-help-row">
+                <span>Live RF probe</span>
+                <span className="canvas-help-key">Hover Floor</span>
+              </div>
+              <div className="canvas-help-row">
+                <span>Inspect wall</span>
+                <span className="canvas-help-key">Click Wall</span>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
-}
-
-const glassPillStyle = {
-  display: "flex",
-  alignItems: "center",
-  background: "rgba(15, 23, 42, 0.88)",
-  backdropFilter: "blur(10px)",
-  border: "1px solid rgba(148, 163, 184, 0.2)",
-  borderRadius: 10,
-  padding: 3,
-  gap: 3,
-  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
-};
-
-function getModeBtnStyle({ isActive, isHovered, activeBg, compact = false }) {
-  return {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 5,
-    border: "none",
-    background: isActive
-      ? activeBg
-      : isHovered
-      ? "rgba(148, 163, 184, 0.14)"
-      : "transparent",
-    color: isActive ? "#ffffff" : isHovered ? "#e2e8f0" : "#94a3b8",
-    padding: compact ? "4px 9px" : "5px 10px",
-    borderRadius: 7,
-    fontSize: compact ? 11 : 11.5,
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "background 120ms ease, color 120ms ease",
-    whiteSpace: "nowrap",
-  };
 }
