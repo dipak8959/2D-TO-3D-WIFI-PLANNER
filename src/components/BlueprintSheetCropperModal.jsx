@@ -1,4 +1,17 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Building2,
+  Copy,
+  Crop,
+  Layers,
+  Maximize2,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 
 /**
  * Interactive Multi-Floor Blueprint Sheet Cropper
@@ -23,6 +36,17 @@ export default function BlueprintSheetCropperModal({
   // action: { type: "draw" | "move" | "resize", boxId?, handle?, startPt, origBox? }
   const [action, setAction] = useState(null);
   const [draftBox, setDraftBox] = useState(null);
+  const [hoveredBtn, setHoveredBtn] = useState(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !action) {
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [action, onClose]);
 
   const getRelCoords = (e) => {
     const img = imgRef.current;
@@ -243,11 +267,15 @@ export default function BlueprintSheetCropperModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Multi-Floor Blueprint Cropper"
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(9, 13, 22, 0.88)",
-        backdropFilter: "blur(6px)",
+        background: "rgba(7, 11, 20, 0.86)",
+        backdropFilter: "blur(8px)",
+        WebkitBackdropFilter: "blur(8px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -260,17 +288,17 @@ export default function BlueprintSheetCropperModal({
       <div
         style={{
           width: "100%",
-          maxWidth: 1220,
+          maxWidth: 1240,
           height: "92vh",
           background: "#0f172a",
-          border: "1px solid #334155",
-          borderRadius: 14,
-          padding: 16,
+          border: "1px solid rgba(148, 163, 184, 0.18)",
+          borderRadius: 16,
           color: "#f8fafc",
           display: "flex",
           flexDirection: "column",
-          gap: 12,
-          boxShadow: "0 24px 60px rgba(0,0,0,0.8)",
+          overflow: "hidden",
+          boxShadow:
+            "0 24px 64px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.04)",
         }}
       >
         {/* Header */}
@@ -280,85 +308,207 @@ export default function BlueprintSheetCropperModal({
             alignItems: "center",
             justifyContent: "space-between",
             flexWrap: "wrap",
-            gap: 10,
-            borderBottom: "1px solid #1e293b",
-            paddingBottom: 10,
+            gap: 12,
+            padding: "14px 20px",
+            background: "rgba(17, 24, 39, 0.78)",
+            borderBottom: "1px solid rgba(148, 163, 184, 0.14)",
+            flexShrink: 0,
           }}
         >
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 800 }}>
-              Multi-Floor Blueprint Cropper — {sheetFileName}
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: "rgba(16, 185, 129, 0.12)",
+                border: "1px solid rgba(16, 185, 129, 0.25)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              <Crop size={17} color="#34d399" />
             </div>
-            <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>
-              <strong style={{ color: "#34d399" }}>Drag on the image</strong> to draw boxes for as many floors as you need •{" "}
-              <strong style={{ color: "#38bdf8" }}>Drag edges/corners</strong> to resize •{" "}
-              <strong style={{ color: "#facc15" }}>Reorder stories</strong> on the right (1 = Bottom / Ground Floor).
+
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                }}
+              >
+                <h2
+                  style={{
+                    margin: 0,
+                    fontSize: 15.5,
+                    fontWeight: 700,
+                    letterSpacing: "-0.015em",
+                    color: "#f8fafc",
+                  }}
+                >
+                  Multi-Floor Blueprint Cropper
+                </h2>
+                {sheetFileName && (
+                  <span
+                    title={sheetFileName}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 500,
+                      color: "#cbd5e1",
+                      background: "rgba(30, 41, 59, 0.75)",
+                      border: "1px solid rgba(148, 163, 184, 0.16)",
+                      borderRadius: 6,
+                      padding: "2px 8px",
+                      maxWidth: 260,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {sheetFileName}
+                  </span>
+                )}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "#94a3b8",
+                  marginTop: 3,
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 6,
+                }}
+              >
+                <span>
+                  <strong style={{ color: "#cbd5e1", fontWeight: 600 }}>Drag</strong> to draw floor boxes
+                </span>
+                <span style={{ color: "#475569" }}>•</span>
+                <span>
+                  <strong style={{ color: "#cbd5e1", fontWeight: 600 }}>Resize</strong> via edges & corners
+                </span>
+                <span style={{ color: "#475569" }}>•</span>
+                <span>
+                  <strong style={{ color: "#cbd5e1", fontWeight: 600 }}>Stack</strong> bottom-to-top (Level 1 = Ground)
+                </span>
+              </div>
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <button
+              type="button"
               onClick={handleAddStarterBox}
+              onMouseEnter={() => setHoveredBtn("add")}
+              onMouseLeave={() => setHoveredBtn(null)}
               style={{
-                background: "#1e293b",
-                border: "1px solid #10b981",
-                color: "#34d399",
-                padding: "6px 10px",
-                borderRadius: 6,
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              + Add Resizable Floor Box
-            </button>
-            <button
-              onClick={onUseWholeImage}
-              style={{
-                background: "#1e293b",
-                border: "1px solid #475569",
-                color: "#cbd5e1",
-                padding: "6px 10px",
-                borderRadius: 6,
-                fontSize: 11.5,
+                background:
+                  hoveredBtn === "add"
+                    ? "rgba(16, 185, 129, 0.22)"
+                    : "rgba(16, 185, 129, 0.12)",
+                border: "1px solid rgba(16, 185, 129, 0.32)",
+                color: "#6ee7b7",
+                padding: "7px 11px",
+                borderRadius: 8,
+                fontSize: 12,
                 fontWeight: 600,
                 cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                transition: "background 140ms ease",
               }}
             >
-              Use Whole Image (1 Floor)
+              <Plus size={14} />
+              <span>Add Floor Box</span>
             </button>
+
             <button
-              onClick={onClose}
+              type="button"
+              onClick={onUseWholeImage}
+              onMouseEnter={() => setHoveredBtn("whole")}
+              onMouseLeave={() => setHoveredBtn(null)}
               style={{
-                background: "transparent",
-                border: "1px solid #475569",
-                color: "#94a3b8",
-                padding: "6px 10px",
-                borderRadius: 6,
-                fontSize: 11.5,
+                background:
+                  hoveredBtn === "whole"
+                    ? "rgba(51, 65, 85, 0.85)"
+                    : "rgba(30, 41, 59, 0.72)",
+                border: "1px solid rgba(148, 163, 184, 0.20)",
+                color: "#e2e8f0",
+                padding: "7px 11px",
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 600,
                 cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                transition: "background 140ms ease",
               }}
             >
-              Cancel
+              <Maximize2 size={13} color="#94a3b8" />
+              <span>Use Whole Image</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              onMouseEnter={() => setHoveredBtn("close")}
+              onMouseLeave={() => setHoveredBtn(null)}
+              aria-label="Close Blueprint Cropper"
+              title="Cancel (Esc)"
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                background:
+                  hoveredBtn === "close"
+                    ? "rgba(51, 65, 85, 0.85)"
+                    : "rgba(30, 41, 59, 0.60)",
+                border: "1px solid rgba(148, 163, 184, 0.18)",
+                color: hoveredBtn === "close" ? "#f8fafc" : "#94a3b8",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                transition: "background 140ms ease, color 140ms ease",
+              }}
+            >
+              <X size={16} />
             </button>
           </div>
         </div>
 
         {/* Main Split: Left = Interactive Crop Canvas, Right = Story Order & Naming Panel */}
-        <div style={{ display: "flex", flex: 1, gap: 14, overflow: "hidden" }}>
+        <div
+          style={{
+            display: "flex",
+            flex: 1,
+            minHeight: 0,
+            gap: 16,
+            padding: "16px 20px",
+            overflow: "hidden",
+          }}
+        >
           {/* Interactive Sheet Canvas */}
           <div
             style={{
               flex: 1,
-              background: "#020617",
-              borderRadius: 10,
-              border: "1px solid #1e293b",
+              background: "#070b14",
+              borderRadius: 12,
+              border: "1px solid rgba(148, 163, 184, 0.16)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               overflow: "hidden",
               userSelect: "none",
-              padding: 10,
+              padding: 16,
+              position: "relative",
             }}
           >
             <div
@@ -367,6 +517,7 @@ export default function BlueprintSheetCropperModal({
                 display: "inline-block",
                 maxHeight: "100%",
                 maxWidth: "100%",
+                boxShadow: "0 12px 32px rgba(0, 0, 0, 0.5)",
               }}
               onPointerDown={handleImagePointerDown}
             >
@@ -380,6 +531,7 @@ export default function BlueprintSheetCropperModal({
                   maxHeight: "68vh",
                   maxWidth: "100%",
                   cursor: "crosshair",
+                  borderRadius: 4,
                 }}
               />
 
@@ -397,11 +549,14 @@ export default function BlueprintSheetCropperModal({
                       width: `${b.w * 100}%`,
                       height: `${b.h * 100}%`,
                       border: isSelected
-                        ? "2.5px solid #facc15"
+                        ? "2px solid #fbbf24"
                         : "2px solid #10b981",
                       background: isSelected
-                        ? "rgba(250, 204, 21, 0.16)"
-                        : "rgba(16, 185, 129, 0.14)",
+                        ? "rgba(251, 191, 36, 0.14)"
+                        : "rgba(16, 185, 129, 0.13)",
+                      boxShadow: isSelected
+                        ? "0 0 0 1px rgba(15, 23, 42, 0.7), 0 4px 16px rgba(251, 191, 36, 0.18)"
+                        : "0 0 0 1px rgba(15, 23, 42, 0.55)",
                       boxSizing: "border-box",
                       cursor: "move",
                     }}
@@ -410,23 +565,25 @@ export default function BlueprintSheetCropperModal({
                     <div
                       style={{
                         position: "absolute",
-                        top: -24,
-                        left: 0,
-                        background: isSelected ? "#eab308" : "#059669",
+                        top: -25,
+                        left: -2,
+                        background: isSelected ? "#f59e0b" : "#059669",
                         color: isSelected ? "#0b0f19" : "#ffffff",
                         fontSize: 11,
-                        fontWeight: 800,
-                        padding: "2px 7px",
-                        borderRadius: 4,
+                        fontWeight: 700,
+                        padding: "2px 8px",
+                        borderRadius: 5,
                         whiteSpace: "nowrap",
                         display: "flex",
                         alignItems: "center",
-                        gap: 6,
+                        gap: 5,
+                        boxShadow: "0 2px 8px rgba(0, 0, 0, 0.45)",
+                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
                       <span>
-                        #{idx + 1}: {b.name}
-                        {(b.repeatCount || 1) > 1 ? ` (×${b.repeatCount})` : ""}
+                        L{idx + 1}: {b.name}
+                        {(b.repeatCount || 1) > 1 ? ` ×${b.repeatCount}` : ""}
                       </span>
                     </div>
 
@@ -439,9 +596,10 @@ export default function BlueprintSheetCropperModal({
                           position: "absolute",
                           width: 10,
                           height: 10,
-                          background: isSelected ? "#facc15" : "#34d399",
-                          border: "1.5px solid #0f172a",
-                          borderRadius: 2,
+                          background: isSelected ? "#fde047" : "#34d399",
+                          border: "1.5px solid #0b101b",
+                          borderRadius: 3,
+                          boxShadow: "0 1px 4px rgba(0, 0, 0, 0.6)",
                           zIndex: 5,
                           ...rh.style,
                         }}
@@ -461,7 +619,7 @@ export default function BlueprintSheetCropperModal({
                     width: `${Math.abs(draftBox.x2 - draftBox.x1) * 100}%`,
                     height: `${Math.abs(draftBox.y2 - draftBox.y1) * 100}%`,
                     border: "2px dashed #38bdf8",
-                    background: "rgba(56, 189, 248, 0.18)",
+                    background: "rgba(56, 189, 248, 0.16)",
                     pointerEvents: "none",
                   }}
                 />
@@ -472,188 +630,344 @@ export default function BlueprintSheetCropperModal({
           {/* Right Panel: Floor Stacking Order & Customization */}
           <div
             style={{
-              width: 310,
+              width: 326,
+              flexShrink: 0,
               background: "#111827",
-              border: "1px solid #1e293b",
-              borderRadius: 10,
-              padding: 12,
+              border: "1px solid rgba(148, 163, 184, 0.16)",
+              borderRadius: 12,
               display: "flex",
               flexDirection: "column",
-              gap: 10,
-              overflowY: "auto",
+              overflow: "hidden",
             }}
           >
+            {/* Panel Header */}
             <div
               style={{
-                fontSize: 12,
-                fontWeight: 800,
-                textTransform: "uppercase",
-                color: "#38bdf8",
+                padding: "12px 14px",
+                borderBottom: "1px solid rgba(148, 163, 184, 0.12)",
                 display: "flex",
+                alignItems: "center",
                 justifyContent: "space-between",
+                gap: 8,
+                flexShrink: 0,
               }}
             >
-              <span>Floor Stacking Order</span>
-              <span style={{ color: "#94a3b8" }}>{totalStories} 3D Story(s)</span>
-            </div>
-
-            {boxes.length === 0 ? (
               <div
                 style={{
-                  fontSize: 12,
-                  color: "#94a3b8",
-                  background: "#0f172a",
-                  padding: 12,
-                  borderRadius: 8,
-                  lineHeight: 1.5,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.05em",
+                  color: "#e2e8f0",
                 }}
               >
-                <strong>No floors selected yet.</strong>
-                <br />
-                1. Drag a rectangle over the <strong>Ground Floor</strong> on the image.
-                <br />
-                2. Drag another rectangle over the <strong>First Floor</strong> (and any additional floors).
-                <br />
-                3. Resize the boxes with their corner handles, then click{" "}
-                <strong>Build 3D Building</strong> below!
+                <Layers size={14} color="#38bdf8" />
+                <span>Floor Stacking Order</span>
               </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {boxes.map((b, idx) => {
-                  const isSelected = b.id === selectedBoxId;
-                  return (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "#7dd3fc",
+                  background: "rgba(56, 189, 248, 0.12)",
+                  border: "1px solid rgba(56, 189, 248, 0.22)",
+                  borderRadius: 999,
+                  padding: "2px 8px",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {totalStories} {totalStories === 1 ? "Story" : "Stories"}
+              </span>
+            </div>
+
+            {/* Panel Body */}
+            <div
+              style={{
+                padding: 12,
+                flex: 1,
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              {boxes.length === 0 ? (
+                <div
+                  style={{
+                    background: "rgba(15, 23, 42, 0.7)",
+                    border: "1px dashed rgba(148, 163, 184, 0.22)",
+                    borderRadius: 10,
+                    padding: "18px 14px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <div
-                      key={b.id}
-                      onClick={() => setSelectedBoxId(b.id)}
                       style={{
-                        background: isSelected ? "#1e293b" : "#0f172a",
-                        border: isSelected
-                          ? "1.5px solid #facc15"
-                          : "1px solid #334155",
+                        width: 32,
+                        height: 32,
                         borderRadius: 8,
-                        padding: "8px 10px",
+                        background: "rgba(56, 189, 248, 0.12)",
+                        border: "1px solid rgba(56, 189, 248, 0.22)",
                         display: "flex",
-                        flexDirection: "column",
-                        gap: 6,
-                        cursor: "pointer",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
                       }}
                     >
+                      <Crop size={15} color="#38bdf8" />
+                    </div>
+                    <div>
                       <div
                         style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 6,
-                        }}
-                      >
-                        <span
-                          style={{
-                            background: isSelected ? "#eab308" : "#059669",
-                            color: isSelected ? "#0b0f19" : "#fff",
-                            fontSize: 10.5,
-                            fontWeight: 800,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                          }}
-                        >
-                          Level {idx + 1}
-                        </span>
-
-                        <div style={{ display: "flex", gap: 4 }}>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              moveBoxOrder(idx, -1);
-                            }}
-                            disabled={idx === 0}
-                            title="Move Lower (Toward Ground Floor)"
-                            style={miniBtnStyle}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              moveBoxOrder(idx, 1);
-                            }}
-                            disabled={idx === boxes.length - 1}
-                            title="Move Higher (Upper Story)"
-                            style={miniBtnStyle}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              deleteBox(b.id);
-                            }}
-                            title="Remove Floor Box"
-                            style={{ ...miniBtnStyle, color: "#fca5a5" }}
-                          >
-                            ×
-                          </button>
-                        </div>
-                      </div>
-
-                      <input
-                        type="text"
-                        value={b.name}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) =>
-                          updateBox(b.id, { name: e.target.value })
-                        }
-                        placeholder="Floor Name (e.g. Ground Floor)"
-                        style={{
-                          background: "#020617",
-                          border: "1px solid #334155",
-                          color: "#f8fafc",
-                          padding: "4px 7px",
-                          borderRadius: 5,
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: 600,
-                        }}
-                      />
-
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          fontSize: 11,
-                          color: "#94a3b8",
+                          color: "#f1f5f9",
                         }}
                       >
-                        <span>Repeat Typical Floor:</span>
-                        <select
-                          value={b.repeatCount || 1}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            updateBox(b.id, {
-                              repeatCount: Number(e.target.value),
-                            })
-                          }
-                          style={{
-                            background: "#020617",
-                            border: "1px solid #334155",
-                            color: "#38bdf8",
-                            borderRadius: 4,
-                            padding: "2px 6px",
-                            fontSize: 11,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <option key={n} value={n}>
-                              ×{n} {n === 1 ? "story" : "stories"}
-                            </option>
-                          ))}
-                        </select>
+                        No floors selected yet
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                        Mark each story on the sheet
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 9,
+                      fontSize: 12,
+                      color: "#94a3b8",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <div style={emptyStepStyle}>
+                      <span style={stepNumStyle}>1</span>
+                      <span>
+                        Drag a box over the <strong style={{ color: "#e2e8f0" }}>Ground Floor</strong> on the sheet.
+                      </span>
+                    </div>
+                    <div style={emptyStepStyle}>
+                      <span style={stepNumStyle}>2</span>
+                      <span>
+                        Draw boxes for upper stories, or click{" "}
+                        <strong style={{ color: "#6ee7b7" }}>Add Floor Box</strong>.
+                      </span>
+                    </div>
+                    <div style={emptyStepStyle}>
+                      <span style={stepNumStyle}>3</span>
+                      <span>
+                        Fine-tune with the 8 handles, then click{" "}
+                        <strong style={{ color: "#e2e8f0" }}>Build 3D Building</strong>.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                  {boxes.map((b, idx) => {
+                    const isSelected = b.id === selectedBoxId;
+                    const isFirst = idx === 0;
+                    const isLast = idx === boxes.length - 1;
+
+                    return (
+                      <div
+                        key={b.id}
+                        onClick={() => setSelectedBoxId(b.id)}
+                        style={{
+                          background: isSelected
+                            ? "rgba(30, 41, 59, 0.9)"
+                            : "#0f172a",
+                          border: isSelected
+                            ? "1px solid rgba(251, 191, 36, 0.55)"
+                            : "1px solid rgba(148, 163, 184, 0.16)",
+                          borderRadius: 10,
+                          padding: "10px 11px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                          cursor: "pointer",
+                          transition: "border-color 140ms ease, background 140ms ease",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span
+                              style={{
+                                background: isSelected
+                                  ? "rgba(251, 191, 36, 0.16)"
+                                  : "rgba(16, 185, 129, 0.14)",
+                                border: isSelected
+                                  ? "1px solid rgba(251, 191, 36, 0.40)"
+                                  : "1px solid rgba(16, 185, 129, 0.30)",
+                                color: isSelected ? "#fcd34d" : "#6ee7b7",
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: "2px 8px",
+                                borderRadius: 6,
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              Level {idx + 1}
+                            </span>
+                            {isFirst && (
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  color: "#64748b",
+                                  textTransform: "uppercase",
+                                  letterSpacing: "0.04em",
+                                }}
+                              >
+                                Base
+                              </span>
+                            )}
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveBoxOrder(idx, -1);
+                              }}
+                              disabled={isFirst}
+                              title="Move Lower (Toward Ground Floor)"
+                              aria-label="Move floor lower"
+                              style={{
+                                ...iconBtnStyle,
+                                opacity: isFirst ? 0.35 : 1,
+                                cursor: isFirst ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              <ArrowDown size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveBoxOrder(idx, 1);
+                              }}
+                              disabled={isLast}
+                              title="Move Higher (Upper Story)"
+                              aria-label="Move floor higher"
+                              style={{
+                                ...iconBtnStyle,
+                                opacity: isLast ? 0.35 : 1,
+                                cursor: isLast ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              <ArrowUp size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteBox(b.id);
+                              }}
+                              title="Remove Floor Box"
+                              aria-label="Remove floor box"
+                              style={{
+                                ...iconBtnStyle,
+                                color: "#fca5a5",
+                                borderColor: "rgba(239, 68, 68, 0.24)",
+                                background: "rgba(239, 68, 68, 0.08)",
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={b.name}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            updateBox(b.id, { name: e.target.value })
+                          }
+                          placeholder="Floor Name (e.g. Ground Floor)"
+                          style={{
+                            width: "100%",
+                            boxSizing: "border-box",
+                            background: "#090f1d",
+                            border: "1px solid rgba(148, 163, 184, 0.20)",
+                            color: "#f8fafc",
+                            padding: "6px 9px",
+                            borderRadius: 7,
+                            fontSize: 12.5,
+                            fontWeight: 500,
+                            outline: "none",
+                          }}
+                        />
+
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            fontSize: 11.5,
+                            color: "#94a3b8",
+                          }}
+                        >
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <Copy size={12} color="#64748b" />
+                            <span>Repeat Typical Floor</span>
+                          </span>
+                          <select
+                            value={b.repeatCount || 1}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) =>
+                              updateBox(b.id, {
+                                repeatCount: Number(e.target.value),
+                              })
+                            }
+                            style={{
+                              background: "#090f1d",
+                              border: "1px solid rgba(148, 163, 184, 0.22)",
+                              color: "#7dd3fc",
+                              borderRadius: 6,
+                              padding: "3px 7px",
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              fontVariantNumeric: "tabular-nums",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>
+                                ×{n} {n === 1 ? "story" : "stories"}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -663,54 +977,106 @@ export default function BlueprintSheetCropperModal({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderTop: "1px solid #1e293b",
-            paddingTop: 10,
+            flexWrap: "wrap",
+            gap: 10,
+            padding: "12px 20px",
+            background: "rgba(17, 24, 39, 0.78)",
+            borderTop: "1px solid rgba(148, 163, 184, 0.14)",
+            flexShrink: 0,
           }}
         >
-          <div style={{ fontSize: 12, color: "#cbd5e1" }}>
-            Crop Boxes: <strong style={{ color: "#34d399" }}>{boxes.length}</strong> • Total 3D Stories:{" "}
-            <strong style={{ color: "#38bdf8" }}>{totalStories}</strong>
+          <div
+            style={{
+              fontSize: 12,
+              color: "#94a3b8",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            <span>
+              Crop Boxes:{" "}
+              <strong style={{ color: "#34d399", fontWeight: 700 }}>
+                {boxes.length}
+              </strong>
+            </span>
+            <span style={{ color: "#475569" }}>•</span>
+            <span>
+              Total 3D Stories:{" "}
+              <strong style={{ color: "#38bdf8", fontWeight: 700 }}>
+                {totalStories}
+              </strong>
+            </span>
           </div>
 
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {boxes.length > 0 && (
               <button
+                type="button"
                 onClick={() => {
                   setBoxes([]);
                   setSelectedBoxId(null);
                 }}
+                onMouseEnter={() => setHoveredBtn("clear")}
+                onMouseLeave={() => setHoveredBtn(null)}
                 style={{
-                  background: "#1e293b",
-                  border: "1px solid #475569",
+                  background:
+                    hoveredBtn === "clear"
+                      ? "rgba(239, 68, 68, 0.16)"
+                      : "rgba(239, 68, 68, 0.08)",
+                  border: "1px solid rgba(239, 68, 68, 0.26)",
                   color: "#fca5a5",
                   padding: "8px 12px",
-                  borderRadius: 7,
+                  borderRadius: 8,
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  transition: "background 140ms ease",
                 }}
               >
-                Clear All
+                <RotateCcw size={13} />
+                <span>Clear All</span>
               </button>
             )}
             <button
+              type="button"
               onClick={handleExtractSelectedFloors}
               disabled={boxes.length === 0}
+              onMouseEnter={() => setHoveredBtn("build")}
+              onMouseLeave={() => setHoveredBtn(null)}
               style={{
                 background:
                   boxes.length > 0
-                    ? "linear-gradient(135deg, #059669, #10b981)"
-                    : "#334155",
-                border: "none",
-                color: "#ffffff",
-                padding: "8px 18px",
-                borderRadius: 7,
+                    ? hoveredBtn === "build"
+                      ? "#10b981"
+                      : "#059669"
+                    : "rgba(51, 65, 85, 0.65)",
+                border:
+                  boxes.length > 0
+                    ? "1px solid rgba(52, 211, 153, 0.35)"
+                    : "1px solid rgba(148, 163, 184, 0.14)",
+                color: boxes.length > 0 ? "#ffffff" : "#64748b",
+                padding: "8px 16px",
+                borderRadius: 8,
                 fontSize: 12.5,
-                fontWeight: 800,
+                fontWeight: 700,
                 cursor: boxes.length > 0 ? "pointer" : "not-allowed",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+                transition: "background 140ms ease",
               }}
             >
-              Build {totalStories}-Story 3D Building
+              <Building2 size={15} />
+              <span>
+                {totalStories > 0
+                  ? `Build ${totalStories}-Story 3D Building`
+                  : "Build 3D Building"}
+              </span>
             </button>
           </div>
         </div>
@@ -719,13 +1085,39 @@ export default function BlueprintSheetCropperModal({
   );
 }
 
-const miniBtnStyle = {
-  background: "#0f172a",
-  border: "1px solid #475569",
-  color: "#e2e8f0",
-  borderRadius: 4,
-  padding: "1px 6px",
-  fontSize: 11,
-  fontWeight: 700,
+const iconBtnStyle = {
+  width: 26,
+  height: 26,
+  background: "rgba(30, 41, 59, 0.72)",
+  border: "1px solid rgba(148, 163, 184, 0.18)",
+  color: "#cbd5e1",
+  borderRadius: 6,
+  padding: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
   cursor: "pointer",
+};
+
+const emptyStepStyle = {
+  display: "flex",
+  alignItems: "flex-start",
+  gap: 8,
+};
+
+const stepNumStyle = {
+  width: 18,
+  height: 18,
+  borderRadius: 999,
+  background: "rgba(56, 189, 248, 0.12)",
+  border: "1px solid rgba(56, 189, 248, 0.25)",
+  color: "#7dd3fc",
+  fontSize: 10.5,
+  fontWeight: 700,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  marginTop: 1,
+  fontVariantNumeric: "tabular-nums",
 };

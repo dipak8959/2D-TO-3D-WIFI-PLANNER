@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { probeRfAtPoint } from "../services/rfPropagationEngine.js";
 import { ENTERPRISE_AP_CATALOG } from "../services/sampleFloorPlans.js";
 import RfCursorTooltip from "./RfCursorTooltip.jsx";
@@ -40,6 +41,9 @@ export default function FloorPlan2DEditor({
   const [dragState, setDragState] = useState(null);
   const [draftWall, setDraftWall] = useState(null);
   const [cursorProbe, setCursorProbe] = useState(null);
+  const [hoveredWallId, setHoveredWallId] = useState(null);
+  const [hoveredApId, setHoveredApId] = useState(null);
+  const [hoveredControl, setHoveredControl] = useState(null);
   const [viewBox, setViewBox] = useState({ x: 0, y: 0, w: 1000, h: 1000 });
   const viewBoxRef = useRef(viewBox);
   viewBoxRef.current = viewBox;
@@ -259,6 +263,7 @@ export default function FloorPlan2DEditor({
 
   const activeProbe = cursorProbe?.probe;
   const zoomPercent = Math.round((1000 / viewBox.w) * 100);
+  const isZoomed = viewBox.w < 999;
 
   return (
     <div
@@ -266,10 +271,13 @@ export default function FloorPlan2DEditor({
         position: "relative",
         width: "100%",
         height: "100%",
-        background: "#090d16",
+        background:
+          "radial-gradient(circle at 50% 45%, #111827 0%, #0b101b 100%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        padding: "16px 16px 44px 16px",
+        boxSizing: "border-box",
         overflow: "hidden",
         userSelect: "none",
       }}
@@ -283,29 +291,38 @@ export default function FloorPlan2DEditor({
           zIndex: 20,
           display: "flex",
           alignItems: "center",
-          gap: 4,
-          background: "rgba(15, 23, 42, 0.9)",
-          backdropFilter: "blur(6px)",
-          border: "1px solid #334155",
-          borderRadius: 8,
-          padding: "4px 6px",
+          gap: 2,
+          background: "rgba(15, 23, 42, 0.88)",
+          backdropFilter: "blur(10px)",
+          border: "1px solid rgba(148, 163, 184, 0.2)",
+          borderRadius: 10,
+          padding: 4,
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
         }}
       >
         <button
           onClick={() => applyZoom(1.25)}
           disabled={viewBox.w >= 1000}
-          style={zoomBtnStyle}
+          onMouseEnter={() => setHoveredControl("zoom-out")}
+          onMouseLeave={() => setHoveredControl(null)}
+          style={getZoomBtnStyle(
+            hoveredControl === "zoom-out",
+            viewBox.w >= 1000
+          )}
           title="Zoom Out"
+          aria-label="Zoom Out"
         >
-          −
+          <ZoomOut size={14} strokeWidth={2} />
         </button>
         <span
           style={{
-            minWidth: 44,
+            minWidth: 46,
             textAlign: "center",
-            fontSize: 11,
-            fontWeight: 700,
+            fontSize: 11.5,
+            fontWeight: 600,
             color: "#e2e8f0",
+            fontVariantNumeric: "tabular-nums",
+            letterSpacing: "0.01em",
           }}
         >
           {zoomPercent}%
@@ -313,19 +330,45 @@ export default function FloorPlan2DEditor({
         <button
           onClick={() => applyZoom(0.8)}
           disabled={viewBox.w <= 165}
-          style={zoomBtnStyle}
+          onMouseEnter={() => setHoveredControl("zoom-in")}
+          onMouseLeave={() => setHoveredControl(null)}
+          style={getZoomBtnStyle(
+            hoveredControl === "zoom-in",
+            viewBox.w <= 165
+          )}
           title="Zoom In"
+          aria-label="Zoom In"
         >
-          +
+          <ZoomIn size={14} strokeWidth={2} />
         </button>
-        {viewBox.w < 999 && (
-          <button
-            onClick={() => setViewBox({ x: 0, y: 0, w: 1000, h: 1000 })}
-            style={{ ...zoomBtnStyle, width: "auto", padding: "0 7px", fontSize: 11 }}
-            title="Reset Zoom"
-          >
-            Reset
-          </button>
+        {isZoomed && (
+          <>
+            <div
+              style={{
+                width: 1,
+                height: 16,
+                background: "rgba(148, 163, 184, 0.2)",
+                margin: "0 2px",
+              }}
+            />
+            <button
+              onClick={() => setViewBox({ x: 0, y: 0, w: 1000, h: 1000 })}
+              onMouseEnter={() => setHoveredControl("zoom-reset")}
+              onMouseLeave={() => setHoveredControl(null)}
+              style={{
+                ...getZoomBtnStyle(hoveredControl === "zoom-reset", false),
+                width: "auto",
+                padding: "0 8px",
+                gap: 4,
+                fontSize: 11,
+                fontWeight: 600,
+              }}
+              title="Reset Zoom"
+            >
+              <RotateCcw size={12} strokeWidth={2.2} />
+              <span>Reset</span>
+            </button>
+          </>
         )}
       </div>
 
@@ -339,22 +382,26 @@ export default function FloorPlan2DEditor({
         onContextMenu={(e) => e.preventDefault()}
         onPointerLeave={() => {
           setCursorProbe(null);
+          setHoveredWallId(null);
+          setHoveredApId(null);
           if (dragState?.type === "pan") setDragState(null);
         }}
         style={{
-          width: "96%",
-          height: "94%",
-          maxWidth: 1100,
-          maxHeight: 740,
-          borderRadius: 10,
-          boxShadow: "0 12px 40px rgba(0,0,0,0.5)",
+          width: "100%",
+          height: "100%",
+          maxWidth: 1120,
+          maxHeight: 760,
+          borderRadius: 12,
+          border: "1px solid rgba(148, 163, 184, 0.22)",
+          boxShadow:
+            "0 16px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(15, 23, 42, 0.7)",
           background: "#f8fafc",
           cursor:
             dragState?.type === "pan"
               ? "grabbing"
               : activeTool === "draw_wall" || activeTool === "add_ap"
               ? "crosshair"
-              : viewBox.w < 999
+              : isZoomed
               ? "grab"
               : "default",
         }}
@@ -390,6 +437,7 @@ export default function FloorPlan2DEditor({
         {walls.map((w) => {
           const spec = specMap.get(w.specId) || wallSpecs[0];
           const isSelected = w.id === selectedWallId;
+          const isHovered = w.id === hoveredWallId && !isSelected;
           const isLowConfidence = (w.confidence ?? 1) < 0.75;
           const strokeWidth = Math.max(
             6,
@@ -399,20 +447,34 @@ export default function FloorPlan2DEditor({
           const my = (w.y1 + w.y2) / 2;
 
           return (
-            <g key={w.id}>
-              {(isSelected || isLowConfidence) && (
+            <g
+              key={w.id}
+              onPointerEnter={() => setHoveredWallId(w.id)}
+              onPointerLeave={() =>
+                setHoveredWallId((prev) => (prev === w.id ? null : prev))
+              }
+            >
+              {(isSelected || isLowConfidence || isHovered) && (
                 <line
                   x1={w.x1}
                   y1={w.y1}
                   x2={w.x2}
                   y2={w.y2}
-                  stroke={isSelected ? "#facc15" : "#f97316"}
-                  strokeWidth={strokeWidth + 10}
+                  stroke={
+                    isSelected
+                      ? "#facc15"
+                      : isLowConfidence
+                      ? "#f97316"
+                      : "#38bdf8"
+                  }
+                  strokeWidth={
+                    isSelected ? strokeWidth + 10 : strokeWidth + 7
+                  }
                   strokeLinecap="round"
                   strokeDasharray={
                     isLowConfidence && !isSelected ? "10 6" : undefined
                   }
-                  opacity={isSelected ? 0.85 : 0.7}
+                  opacity={isSelected ? 0.82 : isLowConfidence ? 0.65 : 0.4}
                 />
               )}
 
@@ -479,20 +541,22 @@ export default function FloorPlan2DEditor({
                   }}
                 >
                   <rect
-                    x="-36"
+                    x="-38"
                     y="-10"
-                    width="72"
+                    width="76"
                     height="18"
-                    rx="4"
-                    fill="#ea580c"
+                    rx="6"
+                    fill="rgba(234, 88, 12, 0.94)"
+                    stroke="rgba(255, 255, 255, 0.35)"
+                    strokeWidth="0.8"
                   />
                   <text
                     x="0"
                     y="3"
                     textAnchor="middle"
                     fill="#ffffff"
-                    fontSize="10"
-                    fontWeight="bold"
+                    fontSize="9.5"
+                    fontWeight="700"
                   >
                     Review ({Math.round(w.confidence * 100)}%)
                   </text>
@@ -501,13 +565,8 @@ export default function FloorPlan2DEditor({
 
               {isSelected && (
                 <>
-                  <circle
-                    cx={w.x1}
-                    cy={w.y1}
-                    r={9}
-                    fill="#facc15"
-                    stroke="#0f172a"
-                    strokeWidth={2.5}
+                  <g
+                    transform={`translate(${w.x1}, ${w.y1})`}
                     style={{ cursor: "move" }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -517,14 +576,17 @@ export default function FloorPlan2DEditor({
                         endpoint: 1,
                       });
                     }}
-                  />
-                  <circle
-                    cx={w.x2}
-                    cy={w.y2}
-                    r={9}
-                    fill="#facc15"
-                    stroke="#0f172a"
-                    strokeWidth={2.5}
+                  >
+                    <circle
+                      r={9}
+                      fill="#facc15"
+                      stroke="#0f172a"
+                      strokeWidth={2.5}
+                    />
+                    <circle r={2.5} fill="#0f172a" />
+                  </g>
+                  <g
+                    transform={`translate(${w.x2}, ${w.y2})`}
                     style={{ cursor: "move" }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -534,7 +596,15 @@ export default function FloorPlan2DEditor({
                         endpoint: 2,
                       });
                     }}
-                  />
+                  >
+                    <circle
+                      r={9}
+                      fill="#facc15"
+                      stroke="#0f172a"
+                      strokeWidth={2.5}
+                    />
+                    <circle r={2.5} fill="#0f172a" />
+                  </g>
                 </>
               )}
             </g>
@@ -550,14 +620,14 @@ export default function FloorPlan2DEditor({
               x2={activeProbe.normX}
               y2={activeProbe.normY}
               stroke={activeProbe.qualityColor}
-              strokeWidth={2.5}
-              strokeDasharray="6 5"
+              strokeWidth={2.2}
+              strokeDasharray="6 4"
               opacity={0.9}
             />
             {activeProbe.intersectedWalls.map((hit, idx) => (
               <g key={idx} transform={`translate(${hit.hitX}, ${hit.hitY})`}>
                 <circle
-                  r={6}
+                  r={5.5}
                   fill="#ef4444"
                   stroke="#ffffff"
                   strokeWidth={1.8}
@@ -567,7 +637,7 @@ export default function FloorPlan2DEditor({
             <circle
               cx={activeProbe.normX}
               cy={activeProbe.normY}
-              r={6}
+              r={5.5}
               fill={activeProbe.qualityColor}
               stroke="#0f172a"
               strokeWidth={2}
@@ -582,8 +652,9 @@ export default function FloorPlan2DEditor({
             y1={draftWall.y1}
             x2={draftWall.x2}
             y2={draftWall.y2}
-            stroke="#22c55e"
-            strokeWidth={10}
+            stroke="#10b981"
+            strokeWidth={9}
+            strokeLinecap="round"
             strokeDasharray="8 6"
           />
         )}
@@ -592,17 +663,31 @@ export default function FloorPlan2DEditor({
         {(accessPoints || []).map((ap) => {
           const skuProfile = skuMap.get(ap.sku);
           const isDirectional = skuProfile?.pattern?.type === "directional";
+          const isApHovered = hoveredApId === ap.id;
           const azRad = ((ap.azimuthDeg ?? 0) * Math.PI) / 180;
           const halfBw =
             ((skuProfile?.pattern?.horizontalBeamwidthDeg || 60) *
               Math.PI) /
             360;
+          const labelWidth = Math.max(
+            74,
+            Math.min(136, (ap.name?.length || 4) * 6.4 + 20)
+          );
 
           return (
             <g
               key={ap.id}
               transform={`translate(${ap.x}, ${ap.y})`}
-              style={{ cursor: "grab" }}
+              style={{
+                cursor:
+                  dragState?.type === "ap" && dragState.apId === ap.id
+                    ? "grabbing"
+                    : "grab",
+              }}
+              onPointerEnter={() => setHoveredApId(ap.id)}
+              onPointerLeave={() =>
+                setHoveredApId((prev) => (prev === ap.id ? null : prev))
+              }
               onPointerDown={(e) => {
                 e.stopPropagation();
                 setDragState({ type: "ap", apId: ap.id });
@@ -616,48 +701,63 @@ export default function FloorPlan2DEditor({
                   } ${Math.cos(azRad) * 110},${Math.sin(azRad) * 110} ${
                     Math.cos(azRad + halfBw) * 95
                   },${Math.sin(azRad + halfBw) * 95}`}
-                  fill="rgba(56, 189, 248, 0.25)"
+                  fill="rgba(56, 189, 248, 0.2)"
                   stroke="#38bdf8"
                   strokeWidth={1.5}
                   strokeDasharray="4 3"
                 />
               )}
 
+              {/* Subtle RF Halo Ring */}
               <circle
-                r={24}
-                fill="rgba(16, 185, 129, 0.22)"
+                r={isApHovered ? 26 : 24}
+                fill={
+                  isApHovered
+                    ? "rgba(16, 185, 129, 0.24)"
+                    : "rgba(16, 185, 129, 0.14)"
+                }
                 stroke="#10b981"
-                strokeWidth={2}
+                strokeWidth={isApHovered ? 2.2 : 1.6}
                 strokeDasharray="4 3"
               />
+              {/* AP Core Badge */}
               <circle
-                r={13}
+                r={13.5}
                 fill="#059669"
                 stroke="#ffffff"
-                strokeWidth={2.5}
+                strokeWidth={2.2}
               />
               <text
-                y={3.5}
+                y={3}
                 textAnchor="middle"
                 fill="#ffffff"
-                fontSize="8.5"
-                fontWeight="bold"
+                fontSize="7.5"
+                fontWeight="700"
+                letterSpacing="0.02em"
               >
                 {ap.sku || "AP"}
               </text>
+
+              {/* Refined AP Name Label Pill */}
               <rect
-                x="-56"
-                y="16"
-                width="112"
+                x={-labelWidth / 2}
+                y="17"
+                width={labelWidth}
                 height="18"
-                rx="4"
-                fill="rgba(15, 23, 42, 0.9)"
+                rx="6"
+                fill="rgba(15, 23, 42, 0.92)"
+                stroke={
+                  isApHovered
+                    ? "rgba(56, 189, 248, 0.6)"
+                    : "rgba(148, 163, 184, 0.35)"
+                }
+                strokeWidth="1"
               />
               <text
-                y="28"
+                y="29"
                 textAnchor="middle"
-                fill="#ecfdf5"
-                fontSize="10"
+                fill="#f1f5f9"
+                fontSize="9.5"
                 fontWeight="600"
               >
                 {ap.name}
@@ -666,7 +766,7 @@ export default function FloorPlan2DEditor({
               {/* On-Canvas Quick Remove AP Button */}
               {onDeleteAp && (
                 <g
-                  transform="translate(18, -16)"
+                  transform="translate(17, -15)"
                   style={{ cursor: "pointer" }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
@@ -675,20 +775,29 @@ export default function FloorPlan2DEditor({
                 >
                   <title>Remove {ap.name}</title>
                   <circle
-                    r={9}
-                    fill="#dc2626"
+                    r={8.5}
+                    fill="#ef4444"
                     stroke="#ffffff"
-                    strokeWidth={1.8}
+                    strokeWidth={1.6}
                   />
-                  <text
-                    y={3.5}
-                    textAnchor="middle"
-                    fill="#ffffff"
-                    fontSize="11"
-                    fontWeight="bold"
-                  >
-                    ×
-                  </text>
+                  <line
+                    x1="-3.2"
+                    y1="-3.2"
+                    x2="3.2"
+                    y2="3.2"
+                    stroke="#ffffff"
+                    strokeWidth={1.7}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1="3.2"
+                    y1="-3.2"
+                    x2="-3.2"
+                    y2="3.2"
+                    stroke="#ffffff"
+                    strokeWidth={1.7}
+                    strokeLinecap="round"
+                  />
                 </g>
               )}
             </g>
@@ -705,42 +814,58 @@ export default function FloorPlan2DEditor({
         />
       )}
 
-      {/* Bottom Helper Bar */}
+      {/* Slim Bottom Helper Pill */}
       <div
         style={{
           position: "absolute",
-          bottom: 12,
+          bottom: 10,
           left: 12,
-          background: "rgba(15, 23, 42, 0.88)",
-          backdropFilter: "blur(6px)",
-          border: "1px solid #334155",
-          borderRadius: 8,
-          padding: "6px 12px",
-          fontSize: 12,
-          color: "#cbd5e1",
+          background: "rgba(15, 23, 42, 0.84)",
+          backdropFilter: "blur(10px)",
+          border: "1px solid rgba(148, 163, 184, 0.18)",
+          borderRadius: 999,
+          padding: "4px 12px",
+          fontSize: 11,
+          color: "#94a3b8",
+          boxShadow: "0 4px 16px rgba(0, 0, 0, 0.28)",
+          pointerEvents: "none",
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          maxWidth: "calc(100% - 24px)",
+          overflow: "hidden",
+          whiteSpace: "nowrap",
         }}
       >
-        <strong>2D Mode:</strong> Scroll to{" "}
-        <span style={{ color: "#facc15" }}>Zoom</span> • Drag background to Pan • Hover for{" "}
-        <span style={{ color: "#34d399" }}>Live RF Probe</span> • Click walls to edit{" "}
-        <span style={{ color: "#38bdf8" }}>Specs</span>
+        <span style={{ color: "#e2e8f0", fontWeight: 600 }}>2D</span>
+        <span style={{ opacity: 0.4 }}>·</span>
+        <span>Scroll to Zoom</span>
+        <span style={{ opacity: 0.4 }}>·</span>
+        <span>Drag to Pan</span>
+        <span style={{ opacity: 0.4 }}>·</span>
+        <span>Hover for RF Probe</span>
+        <span style={{ opacity: 0.4 }}>·</span>
+        <span>Click walls to edit</span>
       </div>
     </div>
   );
 }
 
-const zoomBtnStyle = {
-  width: 24,
-  height: 24,
-  borderRadius: 5,
-  border: "1px solid #475569",
-  background: "#1e293b",
-  color: "#f8fafc",
-  fontSize: 14,
-  fontWeight: 700,
-  cursor: "pointer",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: 0,
-};
+function getZoomBtnStyle(isHovered, isDisabled) {
+  return {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    border: "1px solid transparent",
+    background:
+      isHovered && !isDisabled ? "rgba(56, 189, 248, 0.16)" : "transparent",
+    color: isDisabled ? "#475569" : isHovered ? "#f8fafc" : "#cbd5e1",
+    cursor: isDisabled ? "not-allowed" : "pointer",
+    opacity: isDisabled ? 0.45 : 1,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    transition: "background 120ms ease, color 120ms ease",
+  };
+}

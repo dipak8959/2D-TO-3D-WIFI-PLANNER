@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Wifi } from "lucide-react";
 
 /**
  * Floating RF Signal Probe Tooltip following the cursor in both 2D and 3D views.
@@ -30,143 +31,220 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
 
   if (!probe) return null;
 
+  const tooltipWidth = 296;
+  const clampedLeft = Math.max(
+    12,
+    Math.min(window.innerWidth - tooltipWidth - 14, screenX + 18)
+  );
+  const clampedTop = Math.max(
+    12,
+    Math.min(window.innerHeight - 280, screenY + 16)
+  );
+
   return (
     <div
       style={{
         position: "fixed",
-        left: Math.min(window.innerWidth - 310, screenX + 18),
-        top: Math.max(12, Math.min(window.innerHeight - 250, screenY + 16)),
-        width: 292,
-        background: isMoving ? "rgba(11, 15, 25, 0.55)" : "#0b0f19",
-        backdropFilter: isMoving ? "blur(2px)" : "none",
-        opacity: isMoving ? 0.25 : 1,
+        left: clampedLeft,
+        top: clampedTop,
+        width: tooltipWidth,
+        background: isMoving ? "rgba(11, 16, 27, 0.56)" : "#0b101b",
+        backdropFilter: isMoving ? "blur(4px)" : "none",
+        opacity: isMoving ? 0.28 : 1,
         transition: "opacity 140ms ease, background 140ms ease",
-        border: `1.5px solid ${probe.qualityColor}`,
+        border: "1px solid rgba(148, 163, 184, 0.22)",
+        borderTop: `2.5px solid ${probe.qualityColor}`,
         borderRadius: 10,
         padding: "10px 12px",
         color: "#f8fafc",
         fontSize: 11,
+        fontVariantNumeric: "tabular-nums",
         boxShadow: isMoving
-          ? "0 4px 12px rgba(0, 0, 0, 0.25)"
-          : "0 14px 32px rgba(0, 0, 0, 0.65)",
+          ? "0 4px 14px rgba(0, 0, 0, 0.25)"
+          : "0 16px 36px rgba(0, 0, 0, 0.65)",
         pointerEvents: "none",
         zIndex: 9999,
       }}
     >
-      {/* Top Row: RSSI dBm + Quality Pill */}
+      {/* Top Row: RSSI dBm + Band Badge + Quality Pill */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          marginBottom: 6,
+          gap: 8,
+          marginBottom: 8,
         }}
       >
         <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
           <span
             style={{
               fontSize: 18,
-              fontWeight: 800,
+              fontWeight: 700,
               color: probe.qualityColor,
-              letterSpacing: -0.4,
+              letterSpacing: "-0.02em",
+              lineHeight: 1.1,
             }}
           >
             {probe.rssiDbm} dBm
           </span>
-          <span style={{ fontSize: 10, color: "#94a3b8" }}>({probe.band})</span>
+          <span
+            style={{
+              fontSize: 10,
+              fontWeight: 600,
+              color: "#94a3b8",
+              background: "rgba(148, 163, 184, 0.12)",
+              padding: "1px 5px",
+              borderRadius: 4,
+            }}
+          >
+            {probe.band}
+          </span>
         </div>
         <span
           style={{
             background: probe.qualityColor,
-            color: "#0b0f19",
-            padding: "2px 7px",
-            borderRadius: 99,
+            color: "#0b101b",
+            padding: "2px 8px",
+            borderRadius: 999,
             fontWeight: 700,
             fontSize: 10,
+            letterSpacing: "0.02em",
+            lineHeight: 1.3,
           }}
         >
           {probe.qualityLabel}
         </span>
       </div>
 
-      {/* Serving Access Point & Speed */}
+      {/* Serving Access Point & Key RF Metrics */}
       <div
         style={{
-          background: "#161f33",
-          borderRadius: 6,
-          padding: "6px 8px",
-          marginBottom: 7,
-          border: "1px solid #1e293b",
+          background: "rgba(15, 23, 42, 0.88)",
+          borderRadius: 8,
+          padding: "7px 9px",
+          marginBottom: 8,
+          border: "1px solid rgba(148, 163, 184, 0.14)",
         }}
       >
-        <div style={{ fontWeight: 700, color: "#38bdf8", fontSize: 11.5 }}>
-          {probe.servingAp?.name} • {probe.skuProfile?.sku || "AP5010"}
-          {probe.fromOtherFloor && (
-            <span style={{ color: "#f59e0b", marginLeft: 5, fontSize: 10 }}>
-              ({probe.sourceFloorName})
-            </span>
-          )}
-        </div>
         <div
           style={{
             display: "flex",
-            justifyContent: "space-between",
-            color: "#cbd5e1",
-            marginTop: 2,
-            fontSize: 10.5,
+            alignItems: "center",
+            gap: 5,
+            fontWeight: 600,
+            color: "#38bdf8",
+            fontSize: 11.5,
+            marginBottom: 6,
           }}
         >
-          <span>SNR: {probe.snrDb} dB</span>
-          <span>Est. PHY: ~{probe.estimatedPhyMbps} Mbps</span>
-          <span>Dist: {probe.distance3dMeters}m</span>
+          <Wifi size={12} strokeWidth={2.2} style={{ flexShrink: 0 }} />
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {probe.servingAp?.name}
+          </span>
+          <span style={{ color: "#64748b", fontWeight: 500 }}>·</span>
+          <span style={{ color: "#cbd5e1", fontSize: 10.5, fontWeight: 500 }}>
+            {probe.skuProfile?.sku || "AP5010"}
+          </span>
+          {probe.fromOtherFloor && (
+            <span
+              style={{
+                color: "#fbbf24",
+                marginLeft: "auto",
+                fontSize: 9.5,
+                fontWeight: 600,
+                background: "rgba(245, 158, 11, 0.14)",
+                padding: "1px 5px",
+                borderRadius: 4,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {probe.sourceFloorName}
+            </span>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1.25fr 0.85fr",
+            gap: 6,
+            paddingTop: 5,
+            borderTop: "1px solid rgba(148, 163, 184, 0.12)",
+          }}
+        >
+          <div>
+            <div style={metricLabelStyle}>SNR</div>
+            <div style={metricValueStyle}>{probe.snrDb} dB</div>
+          </div>
+          <div style={{ borderLeft: "1px solid rgba(148, 163, 184, 0.12)", paddingLeft: 7 }}>
+            <div style={metricLabelStyle}>Est. PHY</div>
+            <div style={metricValueStyle}>~{probe.estimatedPhyMbps} Mbps</div>
+          </div>
+          <div style={{ borderLeft: "1px solid rgba(148, 163, 184, 0.12)", paddingLeft: 7 }}>
+            <div style={metricLabelStyle}>Dist</div>
+            <div style={metricValueStyle}>{probe.distance3dMeters}m</div>
+          </div>
         </div>
       </div>
 
       {/* Link Budget Breakdown */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-        <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <span style={{ color: "#94a3b8" }}>
-            Base EIRP ({probe.txPowerDbm}dBm + {probe.gainDbi}dBi):
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={budgetRowStyle}>
+          <span style={budgetLabelStyle}>
+            Base EIRP ({probe.txPowerDbm}dBm + {probe.gainDbi}dBi)
           </span>
-          <strong style={{ color: "#34d399" }}>+{probe.eirpDbm} dBm</strong>
+          <strong style={{ color: "#34d399", fontWeight: 600 }}>
+            +{probe.eirpDbm} dBm
+          </strong>
         </div>
 
         {probe.patternLossDb > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ color: "#94a3b8" }}>Directional Beam Roll-off:</span>
-            <strong style={{ color: "#fb923c" }}>
+          <div style={budgetRowStyle}>
+            <span style={budgetLabelStyle}>Directional Roll-off</span>
+            <strong style={{ color: "#fb923c", fontWeight: 600 }}>
               -{probe.patternLossDb} dB
             </strong>
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <span style={{ color: "#94a3b8" }}>
-            Free-Space Path Loss ({probe.distance3dMeters}m):
+        <div style={budgetRowStyle}>
+          <span style={budgetLabelStyle}>
+            Free-Space Loss ({probe.distance3dMeters}m)
           </span>
-          <strong style={{ color: "#cbd5e1" }}>-{probe.fsplDb} dB</strong>
+          <strong style={{ color: "#cbd5e1", fontWeight: 600 }}>
+            -{probe.fsplDb} dB
+          </strong>
         </div>
 
         {probe.slabLossDb > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span style={{ color: "#94a3b8" }}>
-              Inter-Floor Slab ({probe.floorDelta} floor{probe.floorDelta > 1 ? "s" : ""}):
+          <div style={budgetRowStyle}>
+            <span style={budgetLabelStyle}>
+              Floor Slab ({probe.floorDelta} floor{probe.floorDelta > 1 ? "s" : ""})
             </span>
-            <strong style={{ color: "#f59e0b" }}>-{probe.slabLossDb} dB</strong>
+            <strong style={{ color: "#fbbf24", fontWeight: 600 }}>
+              -{probe.slabLossDb} dB
+            </strong>
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <span style={{ color: "#94a3b8" }}>
-            Walls Penetrated ({probe.intersectedWalls.length}):
+        <div style={budgetRowStyle}>
+          <span style={budgetLabelStyle}>
+            Walls Penetrated ({probe.intersectedWalls.length})
           </span>
           <strong
             style={{
-              color:
-                probe.wallLossDb > 0 ? "#facc15" : "#34d399",
+              color: probe.wallLossDb > 0 ? "#facc15" : "#34d399",
+              fontWeight: 600,
             }}
           >
-            {probe.wallLossDb > 0 ? `-${probe.wallLossDb} dB` : "0 dB (Line of Sight)"}
+            {probe.wallLossDb > 0 ? `-${probe.wallLossDb} dB` : "0 dB (LOS)"}
           </strong>
         </div>
 
@@ -174,12 +252,12 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
         {probe.intersectedWalls.length > 0 && (
           <div
             style={{
-              marginTop: 3,
-              paddingTop: 4,
-              borderTop: "1px dashed #334155",
+              marginTop: 2,
+              paddingTop: 5,
+              borderTop: "1px dashed rgba(148, 163, 184, 0.2)",
               display: "flex",
               flexDirection: "column",
-              gap: 2,
+              gap: 3,
               fontSize: 10,
               color: "#cbd5e1",
             }}
@@ -187,26 +265,52 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
             {probe.intersectedWalls.slice(0, 3).map((hit, idx) => (
               <div
                 key={idx}
-                style={{ display: "flex", justifyContent: "space-between" }}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
               >
-                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                <span
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
                   <span
                     style={{
                       width: 7,
                       height: 7,
                       borderRadius: 2,
                       background: hit.specColor,
-                      display: "inline-block",
+                      flexShrink: 0,
                     }}
                   />
-                  {hit.specName} {hit.throughDoor ? "(Door)" : ""}
+                  <span
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {hit.specName}
+                    {hit.throughDoor ? " (Door)" : ""}
+                  </span>
                 </span>
-                <span style={{ color: "#f87171" }}>-{hit.lossDb} dB</span>
+                <span style={{ color: "#f87171", fontWeight: 600, flexShrink: 0 }}>
+                  -{hit.lossDb} dB
+                </span>
               </div>
             ))}
             {probe.intersectedWalls.length > 3 && (
-              <div style={{ color: "#94a3b8" }}>
-                +{probe.intersectedWalls.length - 3} more wall(s)...
+              <div style={{ color: "#64748b", fontSize: 9.5 }}>
+                +{probe.intersectedWalls.length - 3} more wall(s)
               </div>
             )}
           </div>
@@ -216,9 +320,9 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
       {/* Footer Coordinates */}
       <div
         style={{
-          marginTop: 6,
-          paddingTop: 4,
-          borderTop: "1px solid #1e293b",
+          marginTop: 7,
+          paddingTop: 5,
+          borderTop: "1px solid rgba(148, 163, 184, 0.14)",
           display: "flex",
           justifyContent: "space-between",
           color: "#64748b",
@@ -228,8 +332,38 @@ export default function RfCursorTooltip({ probe, screenX, screenY }) {
         <span>
           Pos: ({probe.xMeters}m, {probe.yMeters}m)
         </span>
-        <span>Noise Floor: -92 dBm</span>
+        <span>Noise: -92 dBm</span>
       </div>
     </div>
   );
 }
+
+const metricLabelStyle = {
+  fontSize: 9,
+  fontWeight: 600,
+  color: "#64748b",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  lineHeight: 1.2,
+};
+
+const metricValueStyle = {
+  fontSize: 11,
+  fontWeight: 600,
+  color: "#e2e8f0",
+  marginTop: 1,
+  whiteSpace: "nowrap",
+};
+
+const budgetRowStyle = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: 8,
+  lineHeight: 1.35,
+};
+
+const budgetLabelStyle = {
+  color: "#94a3b8",
+  fontSize: 10.5,
+};

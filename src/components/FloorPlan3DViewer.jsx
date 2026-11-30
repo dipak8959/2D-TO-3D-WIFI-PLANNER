@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import {
+  Eye,
+  Layers,
+  MapPin,
+  Orbit,
+  Radio,
+  Square,
+  UnfoldVertical,
+  Wifi,
+} from "lucide-react";
 import { probeRfAtPoint } from "../services/rfPropagationEngine.js";
 import { ENTERPRISE_AP_CATALOG } from "../services/sampleFloorPlans.js";
 import RfCursorTooltip from "./RfCursorTooltip.jsx";
@@ -53,6 +63,7 @@ export default function FloorPlan3DViewer({
 
   const [cursorProbe, setCursorProbe] = useState(null);
   const [standingProbe, setStandingProbe] = useState(null);
+  const [hoveredBtn, setHoveredBtn] = useState(null);
 
   // Keep latest props in refs for raycasting & animation loop
   const latestPropsRef = useRef({
@@ -243,7 +254,7 @@ export default function FloorPlan3DViewer({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0b1120");
+    scene.background = new THREE.Color("#0b101b");
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
@@ -258,6 +269,7 @@ export default function FloorPlan3DViewer({
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = false;
+    renderer.domElement.style.display = "block";
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -503,12 +515,19 @@ export default function FloorPlan3DViewer({
 
     const handleResize = () => {
       if (!container) return;
-      camera.aspect =
-        container.clientWidth / Math.max(1, container.clientHeight);
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setSize(width, height);
     };
     window.addEventListener("resize", handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => handleResize())
+        : null;
+    if (resizeObserver) resizeObserver.observe(container);
 
     let animId;
     let lastTime = performance.now();
@@ -590,6 +609,7 @@ export default function FloorPlan3DViewer({
       domEl.removeEventListener("wheel", onWheel);
       domEl.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("resize", handleResize);
+      if (resizeObserver) resizeObserver.disconnect();
       renderer.dispose();
     };
   }, []);
@@ -912,8 +932,14 @@ export default function FloorPlan3DViewer({
     selectedWallId,
   ]);
 
+  const storyOptions = [
+    { id: "stacked", label: `Stacked (${floors?.length || 1}F)`, Icon: Layers },
+    { id: "exploded", label: "Exploded", Icon: UnfoldVertical },
+    { id: "active", label: `Floor ${activeFloorIndex + 1} Only`, Icon: Square },
+  ];
+
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#0b101b" }}>
       <div
         ref={mountRef}
         style={{
@@ -936,86 +962,56 @@ export default function FloorPlan3DViewer({
           gap: 6,
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            background: "rgba(15, 23, 42, 0.92)",
-            backdropFilter: "blur(6px)",
-            border: "1px solid #334155",
-            borderRadius: 8,
-            padding: 3,
-            gap: 3,
-          }}
-        >
+        {/* Camera Mode Segmented Pill */}
+        <div style={glassPillStyle}>
           <button
             onClick={() => setCameraMode("orbit")}
-            style={{
-              border: "none",
-              background: cameraMode === "orbit" ? "#2563eb" : "transparent",
-              color: cameraMode === "orbit" ? "#ffffff" : "#94a3b8",
-              padding: "5px 10px",
-              borderRadius: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
+            onMouseEnter={() => setHoveredBtn("cam-orbit")}
+            onMouseLeave={() => setHoveredBtn(null)}
+            style={getModeBtnStyle({
+              isActive: cameraMode === "orbit",
+              isHovered: hoveredBtn === "cam-orbit",
+              activeBg: "#0284c7",
+            })}
+            title="Bird's-Eye Orbit Overview"
           >
-            Orbit (Overview)
+            <Orbit size={13} strokeWidth={2.1} />
+            <span>Orbit</span>
           </button>
           <button
             onClick={() => setCameraMode("walk")}
-            style={{
-              border: "none",
-              background:
-                cameraMode === "walk"
-                  ? "linear-gradient(135deg, #059669, #10b981)"
-                  : "transparent",
-              color: cameraMode === "walk" ? "#ffffff" : "#94a3b8",
-              padding: "5px 10px",
-              borderRadius: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
+            onMouseEnter={() => setHoveredBtn("cam-walk")}
+            onMouseLeave={() => setHoveredBtn(null)}
+            style={getModeBtnStyle({
+              isActive: cameraMode === "walk",
+              isHovered: hoveredBtn === "cam-walk",
+              activeBg: "#059669",
+            })}
+            title="First-Person 360° Walk-Through"
           >
-            Inside Room (360° Walk)
+            <Eye size={13} strokeWidth={2.1} />
+            <span>Inside Room 360°</span>
           </button>
         </div>
 
         {/* Multi-Story Stack Mode Switcher (shown when building has 2+ floors) */}
         {floors && floors.length > 1 && (
-          <div
-            style={{
-              display: "flex",
-              background: "rgba(15, 23, 42, 0.92)",
-              backdropFilter: "blur(6px)",
-              border: "1px solid #334155",
-              borderRadius: 8,
-              padding: 3,
-              gap: 3,
-            }}
-          >
-            {[
-              { id: "stacked", label: `Stacked (${floors.length}F)` },
-              { id: "exploded", label: "Exploded View" },
-              { id: "active", label: `Floor ${activeFloorIndex + 1} Only` },
-            ].map((m) => (
+          <div style={glassPillStyle}>
+            {storyOptions.map(({ id, label, Icon }) => (
               <button
-                key={m.id}
-                onClick={() => setStoryViewMode(m.id)}
-                style={{
-                  border: "none",
-                  background:
-                    storyViewMode === m.id ? "#7c3aed" : "transparent",
-                  color: storyViewMode === m.id ? "#ffffff" : "#94a3b8",
-                  padding: "4px 8px",
-                  borderRadius: 5,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
+                key={id}
+                onClick={() => setStoryViewMode(id)}
+                onMouseEnter={() => setHoveredBtn(`story-${id}`)}
+                onMouseLeave={() => setHoveredBtn(null)}
+                style={getModeBtnStyle({
+                  isActive: storyViewMode === id,
+                  isHovered: hoveredBtn === `story-${id}`,
+                  activeBg: "#6366f1",
+                  compact: true,
+                })}
               >
-                {m.label}
+                <Icon size={12} strokeWidth={2.1} />
+                <span>{label}</span>
               </button>
             ))}
           </div>
@@ -1029,7 +1025,7 @@ export default function FloorPlan3DViewer({
             position: "absolute",
             top: 12,
             left: 12,
-            right: 260,
+            right: 268,
             zIndex: 20,
             display: "flex",
             flexWrap: "wrap",
@@ -1037,25 +1033,41 @@ export default function FloorPlan3DViewer({
             pointerEvents: "auto",
           }}
         >
-          {rooms.map((r, i) => (
-            <button
-              key={i}
-              onClick={() => jumpToRoom(r)}
-              style={{
-                background: "rgba(15, 23, 42, 0.88)",
-                border: "1px solid #475569",
-                color: "#e2e8f0",
-                padding: "4px 8px",
-                borderRadius: 6,
-                fontSize: 10.5,
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-              title={`Teleport inside ${r.name}`}
-            >
-              Go to: {r.name}
-            </button>
-          ))}
+          {rooms.map((r, i) => {
+            const isRoomHovered = hoveredBtn === `room-${i}`;
+            return (
+              <button
+                key={i}
+                onClick={() => jumpToRoom(r)}
+                onMouseEnter={() => setHoveredBtn(`room-${i}`)}
+                onMouseLeave={() => setHoveredBtn(null)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  background: isRoomHovered
+                    ? "rgba(30, 41, 59, 0.94)"
+                    : "rgba(15, 23, 42, 0.88)",
+                  backdropFilter: "blur(10px)",
+                  border: isRoomHovered
+                    ? "1px solid rgba(56, 189, 248, 0.45)"
+                    : "1px solid rgba(148, 163, 184, 0.2)",
+                  color: isRoomHovered ? "#f8fafc" : "#e2e8f0",
+                  padding: "4px 9px",
+                  borderRadius: 8,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  boxShadow: "0 4px 14px rgba(0, 0, 0, 0.28)",
+                  transition: "background 120ms ease, border-color 120ms ease",
+                }}
+                title={`Teleport inside ${r.name}`}
+              >
+                <MapPin size={11.5} strokeWidth={2.2} color="#38bdf8" />
+                <span>{r.name}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -1064,52 +1076,95 @@ export default function FloorPlan3DViewer({
         <div
           style={{
             position: "absolute",
-            bottom: 48,
+            bottom: 44,
             right: 12,
             zIndex: 20,
-            background: "rgba(11, 15, 25, 0.92)",
-            border: `1.5px solid ${standingProbe.qualityColor}`,
+            background: "rgba(15, 23, 42, 0.92)",
+            backdropFilter: "blur(10px)",
+            border: "1px solid rgba(148, 163, 184, 0.2)",
+            borderTop: `2.5px solid ${standingProbe.qualityColor}`,
             borderRadius: 10,
-            padding: "8px 12px",
+            padding: "9px 12px",
             color: "#f8fafc",
             fontSize: 11,
-            minWidth: 215,
+            fontVariantNumeric: "tabular-nums",
+            minWidth: 224,
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.45)",
             pointerEvents: "none",
           }}
         >
-          <div style={{ fontSize: 10, color: "#94a3b8", fontWeight: 700, textTransform: "uppercase" }}>
-            Live Signal Where You Stand
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              fontSize: 9.5,
+              color: "#94a3b8",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+            }}
+          >
+            <Radio size={11} strokeWidth={2.2} />
+            <span>Live Standing Signal</span>
           </div>
           <div
             style={{
               display: "flex",
-              alignItems: "baseline",
+              alignItems: "center",
               justifyContent: "space-between",
-              marginTop: 2,
+              gap: 8,
+              marginTop: 4,
             }}
           >
-            <strong style={{ fontSize: 17, color: standingProbe.qualityColor }}>
+            <strong
+              style={{
+                fontSize: 17,
+                fontWeight: 700,
+                color: standingProbe.qualityColor,
+                letterSpacing: "-0.02em",
+              }}
+            >
               {standingProbe.rssiDbm} dBm
             </strong>
             <span
               style={{
                 background: standingProbe.qualityColor,
-                color: "#0b0f19",
-                padding: "1px 7px",
-                borderRadius: 99,
-                fontWeight: 800,
+                color: "#0b101b",
+                padding: "2px 8px",
+                borderRadius: 999,
+                fontWeight: 700,
                 fontSize: 10,
+                letterSpacing: "0.02em",
               }}
             >
               {standingProbe.qualityLabel}
             </span>
           </div>
-          <div style={{ marginTop: 4, color: "#38bdf8", fontWeight: 600 }}>
-            {standingProbe.servingAp?.name} ({standingProbe.skuProfile?.sku})
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              marginTop: 6,
+              paddingTop: 6,
+              borderTop: "1px solid rgba(148, 163, 184, 0.14)",
+              color: "#38bdf8",
+              fontWeight: 600,
+              fontSize: 11,
+            }}
+          >
+            <Wifi size={11.5} strokeWidth={2.2} />
+            <span>{standingProbe.servingAp?.name}</span>
+            <span style={{ color: "#64748b" }}>·</span>
+            <span style={{ color: "#cbd5e1", fontWeight: 500 }}>
+              {standingProbe.skuProfile?.sku}
+            </span>
           </div>
-          <div style={{ color: "#cbd5e1", fontSize: 10.5, marginTop: 2 }}>
-            Est. PHY: ~{standingProbe.estimatedPhyMbps} Mbps • Dist:{" "}
-            {standingProbe.distance3dMeters}m
+          <div style={{ color: "#94a3b8", fontSize: 10.5, marginTop: 3 }}>
+            PHY <strong style={{ color: "#e2e8f0", fontWeight: 600 }}>~{standingProbe.estimatedPhyMbps} Mbps</strong>
+            <span style={{ margin: "0 5px", opacity: 0.5 }}>·</span>
+            Dist <strong style={{ color: "#e2e8f0", fontWeight: 600 }}>{standingProbe.distance3dMeters}m</strong>
           </div>
         </div>
       )}
@@ -1123,37 +1178,89 @@ export default function FloorPlan3DViewer({
         />
       )}
 
-      {/* Bottom Controls Helper Bar */}
+      {/* Slim Bottom Controls Helper Pill */}
       <div
         style={{
           position: "absolute",
-          bottom: 12,
+          bottom: 10,
           left: 12,
-          background: "rgba(15, 23, 42, 0.88)",
-          backdropFilter: "blur(6px)",
-          border: "1px solid #334155",
-          borderRadius: 8,
-          padding: "6px 12px",
-          fontSize: 12,
-          color: "#cbd5e1",
+          background: "rgba(15, 23, 42, 0.84)",
+          backdropFilter: "blur(10px)",
+          border: "1px solid rgba(148, 163, 184, 0.18)",
+          borderRadius: 999,
+          padding: "4px 12px",
+          fontSize: 11,
+          color: "#94a3b8",
+          boxShadow: "0 4px 16px rgba(0, 0, 0, 0.28)",
           pointerEvents: "none",
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          maxWidth: "calc(100% - 24px)",
+          overflow: "hidden",
+          whiteSpace: "nowrap",
         }}
       >
         {cameraMode === "walk" ? (
           <>
-            <strong>Inside Room (360°):</strong>{" "}
-            <span style={{ color: "#34d399" }}>Drag to Look Around</span> •{" "}
-            <span style={{ color: "#facc15" }}>W/A/S/D or Arrow Keys</span> to Walk •{" "}
-            <span style={{ color: "#38bdf8" }}>Click Floor</span> to Glide There • Scroll to Step Forward/Back
+            <span style={{ color: "#e2e8f0", fontWeight: 600 }}>360° Walk</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Drag to Look</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>WASD / Arrows to Move</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Click Floor to Glide</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Scroll to Step</span>
           </>
         ) : (
           <>
-            <strong>3D Orbit:</strong> Hover floor for{" "}
-            <span style={{ color: "#34d399" }}>Live RF Probe</span> • Left-drag Orbit • Right-drag Pan •{" "}
-            <span style={{ color: "#38bdf8" }}>Click any 3D wall to edit spec</span>
+            <span style={{ color: "#e2e8f0", fontWeight: 600 }}>3D Orbit</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Hover floor for RF Probe</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Left-drag Orbit</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Right-drag Pan</span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span>Click wall to edit</span>
           </>
         )}
       </div>
     </div>
   );
+}
+
+const glassPillStyle = {
+  display: "flex",
+  alignItems: "center",
+  background: "rgba(15, 23, 42, 0.88)",
+  backdropFilter: "blur(10px)",
+  border: "1px solid rgba(148, 163, 184, 0.2)",
+  borderRadius: 10,
+  padding: 3,
+  gap: 3,
+  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
+};
+
+function getModeBtnStyle({ isActive, isHovered, activeBg, compact = false }) {
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    border: "none",
+    background: isActive
+      ? activeBg
+      : isHovered
+      ? "rgba(148, 163, 184, 0.14)"
+      : "transparent",
+    color: isActive ? "#ffffff" : isHovered ? "#e2e8f0" : "#94a3b8",
+    padding: compact ? "4px 9px" : "5px 10px",
+    borderRadius: 7,
+    fontSize: compact ? 11 : 11.5,
+    fontWeight: 600,
+    cursor: "pointer",
+    transition: "background 120ms ease, color 120ms ease",
+    whiteSpace: "nowrap",
+  };
 }

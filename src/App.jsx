@@ -1,5 +1,37 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
+  AlertCircle,
+  AlertTriangle,
+  AppWindow,
+  Box,
+  Building2,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Columns2,
+  CopyPlus,
+  DoorOpen,
+  Flame,
+  Info,
+  KeyRound,
+  Layers,
+  Loader2,
+  Map as MapIcon,
+  MousePointer2,
+  MousePointerClick,
+  PenTool,
+  Plus,
+  Radio,
+  ScanLine,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+  Wifi,
+  X,
+} from "lucide-react";
+import {
   DEFAULT_CUSTOM_WALL_SPECS,
   ENTERPRISE_AP_CATALOG,
   FLOOR_SLAB_SPECS,
@@ -16,6 +48,16 @@ import FloorPlan2DEditor from "./components/FloorPlan2DEditor.jsx";
 import FloorPlan3DViewer from "./components/FloorPlan3DViewer.jsx";
 import RfAdvisorModal from "./components/RfAdvisorModal.jsx";
 import BlueprintSheetCropperModal from "./components/BlueprintSheetCropperModal.jsx";
+
+const QUICK_SPEC_LABELS = {
+  ext_concrete: "Exterior Concrete",
+  core_reinforced: "Reinforced Core",
+  int_drywall: "Interior Drywall",
+  int_glass: "Glass Partition",
+};
+
+const getQuickSpecLabel = (spec) =>
+  QUICK_SPEC_LABELS[spec.specId] || spec.name;
 
 export default function App() {
   // Custom Wall Specifications Catalog (editable by user)
@@ -91,6 +133,7 @@ export default function App() {
 
   // Selection & Editor Tool State
   const [selectedWallId, setSelectedWallId] = useState("w_mdf_right");
+  const [sidebarTab, setSidebarTab] = useState("inspector"); // "inspector" | "aps" | "catalog"
   const [activeTool, setActiveTool] = useState("select"); // "select" | "draw_wall" | "add_ap"
   const [defaultDrawSpecId, setDefaultDrawSpecId] = useState("int_drywall");
   const [viewMode, setViewMode] = useState("split"); // "split" | "2d" | "3d"
@@ -101,16 +144,18 @@ export default function App() {
   const [advisorReport, setAdvisorReport] = useState(null);
   const [pendingSheetUpload, setPendingSheetUpload] = useState(null);
 
-  // Gemini Vision API State
+  // Gemini Vision API State & Popover
   const [geminiModel, setGeminiModel] = useState("gemini-3.8-flash");
   const [apiKey, setApiKey] = useState("");
+  const [showAiPopover, setShowAiPopover] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [statusBanner, setStatusBanner] = useState({
     type: "info",
-    text: "Move your cursor anywhere over the 2D or 3D floor plan to inspect live RSSI (dBm), SNR, Serving AP, and Multi-Wall Link Budget!",
+    text: "Move your cursor over the 2D or 3D floor plan to inspect live RSSI (dBm), SNR, Serving AP, and Multi-Wall Link Budget.",
   });
 
   const fileInputRef = useRef(null);
+  const aiPopoverRef = useRef(null);
 
   useEffect(() => {
     const pngUrl = renderArchitecturalFloorPlanPng(initialPlan);
@@ -118,6 +163,24 @@ export default function App() {
       prev.map((f, i) => (i === 0 ? { ...f, floorPlanDataUrl: pngUrl } : f))
     );
   }, []);
+
+  useEffect(() => {
+    if (!showAiPopover) return;
+    const handleOutsideClick = (event) => {
+      if (aiPopoverRef.current && !aiPopoverRef.current.contains(event.target)) {
+        setShowAiPopover(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setShowAiPopover(false);
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showAiPopover]);
 
   const activeSlabSpec = useMemo(
     () =>
@@ -197,6 +260,14 @@ export default function App() {
       .filter((f) => f.floorIndex !== safeFloorIndex);
   }, [floors, safeFloorIndex, enableInterFloorRf]);
 
+  // Clicking a wall automatically focuses/shows the Wall Inspector tab
+  const handleSelectWall = (wallId) => {
+    setSelectedWallId(wallId);
+    if (wallId) {
+      setSidebarTab("inspector");
+    }
+  };
+
   // Multi-Story Floor Management Handlers
   const handleDuplicateFloor = () => {
     const nextNum = floors.length + 1;
@@ -224,7 +295,7 @@ export default function App() {
     setSelectedWallId(null);
     setStatusBanner({
       type: "success",
-      text: `Added ${newFloor.name} (duplicated from ${activeFloor.name})! Use Stacked / Exploded View in the 3D pane to inspect all ${nextNum} stories.`,
+      text: `Added ${newFloor.name} (duplicated from ${activeFloor.name}). Use Stacked / Exploded View in 3D to inspect all ${nextNum} stories.`,
     });
   };
 
@@ -252,7 +323,7 @@ export default function App() {
     setSelectedWallId(null);
     setStatusBanner({
       type: "info",
-      text: `Created blank ${newFloor.name}. Upload a 2D floor plan image for this story or place APs (inter-floor signal bleed from Floor ${nextNum - 1} is already visible!).`,
+      text: `Created blank ${newFloor.name}. Upload a 2D floor plan image for this story or place APs (inter-floor signal bleed from Floor ${nextNum - 1} is already visible).`,
     });
   };
 
@@ -272,10 +343,16 @@ export default function App() {
     [walls, selectedWallId]
   );
 
-  const lowConfidenceWallsCount = useMemo(
-    () => walls.filter((w) => (w.confidence ?? 1) < 0.75).length,
+  const lowConfidenceWalls = useMemo(
+    () => walls.filter((w) => (w.confidence ?? 1) < 0.75),
     [walls]
   );
+  const lowConfidenceWallsCount = lowConfidenceWalls.length;
+
+  const needsRfAttention =
+    stats.goodPercent < 98 ||
+    stats.minRssiDbm < -58 ||
+    accessPoints.length < 3;
 
   const handleUpdateWall = (wallId, patch) => {
     setWalls((prev) =>
@@ -301,7 +378,7 @@ export default function App() {
 
   const handleAddWall = (newWall) => {
     setWalls((prev) => [...prev, newWall]);
-    setSelectedWallId(newWall.id);
+    handleSelectWall(newWall.id);
     setActiveTool("select");
   };
 
@@ -348,7 +425,7 @@ export default function App() {
     setAccessPoints(optimized);
     setStatusBanner({
       type: "success",
-      text: `Auto-Optimized ${optimized.length} APs for ${rfBand}: Good Coverage (≥ -65 dBm) ${prevGood}% → ${nextResult.stats.goodPercent}% | Avg Signal: ${prevAvg} dBm → ${nextResult.stats.avgRssiDbm} dBm | Dead Zones: ${nextResult.stats.deadZonePercent}%`,
+      text: `Auto-Optimized ${optimized.length} APs for ${rfBand}: Good Coverage (≥ -65 dBm) ${prevGood}% → ${nextResult.stats.goodPercent}% • Avg Signal ${prevAvg} dBm → ${nextResult.stats.avgRssiDbm} dBm • Dead Zones ${nextResult.stats.deadZonePercent}%`,
     });
   };
 
@@ -370,7 +447,7 @@ export default function App() {
     setAdvisorReport(null);
     setStatusBanner({
       type: "success",
-      text: `Applied "${plan.title}": ${plan.accessPoints.length} APs deployed • Good Coverage: ${plan.stats.goodPercent}% • Worst Spot: ${plan.stats.minRssiDbm} dBm • Avg PHY Speed: ~${plan.stats.avgPhyMbps} Mbps!`,
+      text: `Applied "${plan.title}": ${plan.accessPoints.length} APs deployed • Good Coverage: ${plan.stats.goodPercent}% • Worst Spot: ${plan.stats.minRssiDbm} dBm • Avg PHY Speed: ~${plan.stats.avgPhyMbps} Mbps`,
     });
   };
 
@@ -391,11 +468,11 @@ export default function App() {
       if (data.estimatedHeightMeters)
         setHeightMeters(data.estimatedHeightMeters);
       if (data.scaleReasoning) setScaleReasoning(data.scaleReasoning);
-      setSelectedWallId(data.walls?.[0]?.id || null);
+      handleSelectWall(data.walls?.[0]?.id || null);
 
       setStatusBanner({
         type: "success",
-        text: `Local CV Auto-Detector extracted ${data.walls?.length || 0} wall segments from "${label}", assigned Custom Wall Specs by stroke thickness & perimeter hull, and extruded to 3D (Zero API key used)!`,
+        text: `Local CV Auto-Detector extracted ${data.walls?.length || 0} wall segments from "${label}", assigned Custom Wall Specs by stroke thickness & perimeter hull, and extruded to 3D.`,
       });
     } catch (err) {
       setStatusBanner({
@@ -468,10 +545,10 @@ export default function App() {
 
       setFloors(extractedFloors);
       setActiveFloorIndex(0);
-      setSelectedWallId(extractedFloors[0]?.walls?.[0]?.id || null);
+      handleSelectWall(extractedFloors[0]?.walls?.[0]?.id || null);
       setStatusBanner({
         type: "success",
-        text: `Built a ${extractedFloors.length}-Story 3D Building from your blueprint sheet! Switch between Floor tabs above or use Stacked / Exploded View in 3D.`,
+        text: `Built a ${extractedFloors.length}-Story 3D Building from your blueprint sheet. Switch between Floor tabs above or use Stacked / Exploded View in 3D.`,
       });
     } catch (err) {
       setStatusBanner({
@@ -485,6 +562,7 @@ export default function App() {
 
   const handleRunGeminiVision = async () => {
     if (!floorPlanDataUrl) return;
+    setShowAiPopover(false);
     setIsAnalyzing(true);
     setStatusBanner({
       type: "loading",
@@ -528,16 +606,16 @@ export default function App() {
       if (data.estimatedHeightMeters)
         setHeightMeters(data.estimatedHeightMeters);
       if (data.scaleReasoning) setScaleReasoning(data.scaleReasoning);
-      setSelectedWallId(data.walls?.[0]?.id || null);
+      handleSelectWall(data.walls?.[0]?.id || null);
 
       setStatusBanner({
         type: "success",
-        text: `Gemini Vision (${geminiModel}) extracted ${data.walls?.length || 0} wall segments, matched them to your Custom Wall Specs, and placed ${data.recommendedAccessPoints?.length || 0} Wi-Fi APs!`,
+        text: `Gemini Vision (${geminiModel}) extracted ${data.walls?.length || 0} wall segments, matched them to your Custom Wall Specs, and placed ${data.recommendedAccessPoints?.length || 0} Wi-Fi APs.`,
       });
     } catch (err) {
       setStatusBanner({
         type: "error",
-        text: `${err.message} (Tip: Enter your GEMINI_API_KEY in the top bar to run live Gemini Vision inference on any image, or test interactive editing on the loaded floor plan.)`,
+        text: `${err.message} (Open AI Vision Scan in the header to configure your GEMINI_API_KEY, or use local Auto-Detect.)`,
       });
     } finally {
       setIsAnalyzing(false);
@@ -567,67 +645,27 @@ export default function App() {
   };
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        width: "100vw",
-        height: "100vh",
-        background: "#0b0f19",
-        color: "#f8fafc",
-        fontFamily: "Inter, system-ui, -apple-system, sans-serif",
-        overflow: "hidden",
-      }}
-    >
+    <div className="app-shell">
       {/* TOP ENTERPRISE HEADER */}
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "10px 18px",
-          background: "#111827",
-          borderBottom: "1px solid #1e293b",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 8,
-              background: "linear-gradient(135deg, #7c3aed, #0ea5e9)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 800,
-              fontSize: 15,
-              color: "#ffffff",
-            }}
-          >
-            3D
+      <header className="app-header">
+        <div className="app-brand">
+          <div className="app-brand-mark" aria-hidden="true">
+            <Box size={16} strokeWidth={2.2} />
           </div>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 15, letterSpacing: -0.2 }}>
-              Enterprise 2D-to-3D Floor Plan & Wi-Fi Planner
+          <div style={{ minWidth: 0 }}>
+            <div className="app-brand-title">
+              Enterprise 2D-to-3D Floor Plan &amp; Wi-Fi Planner
             </div>
-            <div style={{ fontSize: 11, color: "#94a3b8" }}>
-              Gemini Vision Wall Spec Extraction • Enterprise AP RF Profiles • Live Cursor Signal Probe
+            <div className="app-brand-sub">
+              Spatial Wall RF Modeling &bull; Live Signal Probe &bull;{" "}
+              <span className="tabular-nums">
+                {widthMeters}m &times; {heightMeters}m
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Gemini Vision Controls */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            flexWrap: "wrap",
-          }}
-        >
+        <div className="header-actions">
           <input
             ref={fileInputRef}
             type="file"
@@ -635,272 +673,330 @@ export default function App() {
             onChange={handleFileUpload}
             style={{ display: "none" }}
           />
+
           <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            style={{
-              ...btnPrimaryStyle,
-              background: "linear-gradient(135deg, #059669, #10b981)",
-            }}
+            className="btn btn-success"
+            title="Upload a 2D floor plan image or multi-story blueprint sheet"
           >
-            Upload Custom 2D Floor Plan
+            <Upload size={14} />
+            <span>Upload Floor Plan</span>
           </button>
 
           <button
+            type="button"
             onClick={() =>
               floorPlanDataUrl &&
               runLocalCvExtraction(floorPlanDataUrl, "Floor Plan")
             }
             disabled={isAnalyzing}
-            style={btnSecondaryStyle}
+            className="btn btn-secondary"
             title="Runs 100% in browser using adaptive thresholding & line-thickness scanning without any API key"
           >
-            Auto-Detect Walls (No API Key)
+            <ScanLine size={14} />
+            <span>Auto-Detect</span>
           </button>
 
-          <input
-            type="password"
-            placeholder="GEMINI_API_KEY (Optional AI Scan)"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            style={{
-              background: "#0f172a",
-              border: "1px solid #334155",
-              color: "#f8fafc",
-              padding: "6px 10px",
-              borderRadius: 6,
-              fontSize: 12,
-              width: 215,
-            }}
-          />
-
-          <select
-            value={geminiModel}
-            onChange={(e) => setGeminiModel(e.target.value)}
-            style={selectStyle}
-          >
-            <option value="gemini-3.8-flash">gemini-3.8-flash (Fast)</option>
-            <option value="gemini-4-argon">gemini-4-argon (Reasoning)</option>
-            <option value="gemini-4-carbon">gemini-4-carbon (Max Accuracy)</option>
-          </select>
-
-          <button
-            onClick={handleRunGeminiVision}
-            disabled={isAnalyzing}
-            style={{
-              ...btnPrimaryStyle,
-              opacity: isAnalyzing ? 0.65 : 1,
-            }}
-          >
-            {isAnalyzing
-              ? "Analyzing..."
-              : "Gemini Vision Scan (API Key)"}
-          </button>
-
-          {/* View Mode Switcher */}
-          <div
-            style={{
-              display: "flex",
-              background: "#0f172a",
-              padding: 3,
-              borderRadius: 7,
-              border: "1px solid #334155",
-            }}
-          >
-            {[
-              { id: "split", label: "Split 2D + 3D" },
-              { id: "2d", label: "2D Editor" },
-              { id: "3d", label: "3D View" },
-            ].map((m) => (
-              <button
-                key={m.id}
-                onClick={() => setViewMode(m.id)}
+          {/* AI Vision Scan Dropdown / Popover */}
+          <div className="popover-anchor" ref={aiPopoverRef}>
+            <button
+              type="button"
+              onClick={() => setShowAiPopover((prev) => !prev)}
+              className={`btn ${
+                showAiPopover || isAnalyzing
+                  ? "btn-accent-subtle"
+                  : "btn-secondary"
+              }`}
+              aria-expanded={showAiPopover}
+              aria-haspopup="dialog"
+              title="Optional Gemini Vision AI floor plan scan settings"
+            >
+              {isAnalyzing ? (
+                <Loader2 size={14} className="spin" />
+              ) : (
+                <Sparkles size={14} />
+              )}
+              <span>AI Vision Scan</span>
+              {apiKey.trim() && (
+                <span
+                  className="badge-dot badge-dot-success"
+                  title="API Key configured"
+                />
+              )}
+              <ChevronDown
+                size={13}
                 style={{
-                  border: "none",
-                  background: viewMode === m.id ? "#2563eb" : "transparent",
-                  color: viewMode === m.id ? "#ffffff" : "#94a3b8",
-                  padding: "5px 10px",
-                  borderRadius: 5,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: "pointer",
+                  transform: showAiPopover ? "rotate(180deg)" : "none",
+                  transition: "transform 140ms ease",
+                  opacity: 0.75,
                 }}
+              />
+            </button>
+
+            {showAiPopover && (
+              <div
+                className="popover-panel"
+                role="dialog"
+                aria-label="Gemini Vision Scan configuration"
               >
-                {m.label}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: "#f8fafc",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <Sparkles size={13} color="#38bdf8" />
+                      Gemini Vision Scan
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: "#94a3b8",
+                        marginTop: 2,
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      Optional cloud AI extraction mapped to your{" "}
+                      {wallSpecs.length} custom wall specs.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setShowAiPopover(false)}
+                    aria-label="Close AI Vision Scan popover"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                <label className="field-label">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <KeyRound size={11} />
+                    Gemini API Key (optional)
+                  </span>
+                  <input
+                    type="password"
+                    placeholder="GEMINI_API_KEY"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    className="input"
+                  />
+                </label>
+
+                <label className="field-label">
+                  <span>Vision Model</span>
+                  <select
+                    value={geminiModel}
+                    onChange={(e) => setGeminiModel(e.target.value)}
+                    className="select"
+                  >
+                    <option value="gemini-3.8-flash">
+                      gemini-3.8-flash (Fast)
+                    </option>
+                    <option value="gemini-4-argon">
+                      gemini-4-argon (Reasoning)
+                    </option>
+                    <option value="gemini-4-carbon">
+                      gemini-4-carbon (Max Accuracy)
+                    </option>
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleRunGeminiVision}
+                  disabled={isAnalyzing || !floorPlanDataUrl}
+                  className="btn btn-primary"
+                  style={{ width: "100%", height: 34 }}
+                >
+                  {isAnalyzing ? (
+                    <>
+                      <Loader2 size={14} className="spin" />
+                      <span>Analyzing Floor Plan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={14} />
+                      <span>Gemini Vision Scan</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="header-divider" />
+
+          {/* View Mode Segmented Control */}
+          <div className="segmented" role="group" aria-label="Viewport layout">
+            {[
+              { id: "split", label: "Split", Icon: Columns2 },
+              { id: "2d", label: "2D", Icon: MapIcon },
+              { id: "3d", label: "3D", Icon: Box },
+            ].map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setViewMode(id)}
+                className={`segmented-item ${viewMode === id ? "active" : ""}`}
+              >
+                <Icon size={13} />
+                <span>{label}</span>
               </button>
             ))}
           </div>
         </div>
       </header>
 
-      {/* STATUS BANNER */}
+      {/* SUBTLE STATUS BANNER */}
       {statusBanner && (
-        <div
-          style={{
-            padding: "7px 18px",
-            fontSize: 12,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            background:
-              statusBanner.type === "error"
-                ? "rgba(185, 28, 28, 0.25)"
-                : statusBanner.type === "success"
-                ? "rgba(5, 150, 105, 0.25)"
-                : "rgba(30, 58, 138, 0.35)",
-            borderBottom: "1px solid #1e293b",
-            color: "#e2e8f0",
-          }}
-        >
-          <span>{statusBanner.text}</span>
-          {lowConfidenceWallsCount > 0 && (
-            <span
-              style={{
-                background: "#ea580c",
-                color: "#fff",
-                padding: "2px 8px",
-                borderRadius: 99,
-                fontWeight: 700,
-                fontSize: 11,
-              }}
-            >
-              {lowConfidenceWallsCount} wall(s) flagged for review
+        <div className="status-bar">
+          <div className="status-bar-left">
+            {statusBanner.type === "loading" ? (
+              <Loader2 size={13} color="#38bdf8" className="spin" style={{ flexShrink: 0 }} />
+            ) : statusBanner.type === "success" ? (
+              <CheckCircle2 size={13} color="#10b981" style={{ flexShrink: 0 }} />
+            ) : statusBanner.type === "error" ? (
+              <AlertCircle size={13} color="#f87171" style={{ flexShrink: 0 }} />
+            ) : (
+              <Info size={13} color="#38bdf8" style={{ flexShrink: 0 }} />
+            )}
+            <span className="status-bar-text" title={statusBanner.text}>
+              {statusBanner.text}
             </span>
-          )}
+          </div>
+
+          <div className="status-bar-right">
+            {lowConfidenceWallsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const firstFlagged = lowConfidenceWalls[0];
+                  if (firstFlagged) handleSelectWall(firstFlagged.id);
+                }}
+                className="btn btn-xs btn-warn-subtle"
+                title="Jump to first low-confidence wall in Wall Inspector"
+              >
+                <AlertTriangle size={11} />
+                <span className="tabular-nums">
+                  {lowConfidenceWallsCount} flagged for review
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatusBanner(null)}
+              className="icon-btn"
+              style={{ width: 20, height: 20 }}
+              title="Dismiss status message"
+              aria-label="Dismiss status message"
+            >
+              <X size={12} />
+            </button>
+          </div>
         </div>
       )}
 
       {/* MULTI-STORY BUILDING FLOOR MANAGER BAR */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "6px 18px",
-          background: "#0d1322",
-          borderBottom: "1px solid #1e293b",
-          gap: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 800,
-              textTransform: "uppercase",
-              color: "#94a3b8",
-              marginRight: 4,
-            }}
-          >
-            Building Stories ({floors.length}):
+      <div className="stories-bar">
+        <div className="stories-left">
+          <span className="stories-label">
+            <Building2 size={13} />
+            <span>Stories ({floors.length})</span>
           </span>
 
-          {floorsWithHeatmaps.map((f, idx) => {
-            const isActive = idx === safeFloorIndex;
-            return (
-              <div
-                key={f.id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  background: isActive ? "#1d4ed8" : "#1e293b",
-                  border: isActive ? "1px solid #60a5fa" : "1px solid #334155",
-                  borderRadius: 6,
-                  overflow: "hidden",
-                }}
-              >
-                <button
-                  onClick={() => {
-                    setActiveFloorIndex(idx);
-                    setSelectedWallId(null);
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: isActive ? "#ffffff" : "#cbd5e1",
-                    padding: "4px 10px",
-                    fontSize: 11.5,
-                    fontWeight: isActive ? 700 : 600,
-                    cursor: "pointer",
-                  }}
+          <div className="stories-list">
+            {floorsWithHeatmaps.map((f, idx) => {
+              const isActive = idx === safeFloorIndex;
+              return (
+                <div
+                  key={f.id}
+                  className={`floor-pill ${isActive ? "active" : ""}`}
                 >
-                  {f.name}{" "}
-                  <span style={{ opacity: 0.8, fontSize: 10.5 }}>
-                    ({f.accessPoints.length} AP • {f.stats.goodPercent}%)
-                  </span>
-                </button>
-                {floors.length > 1 && (
                   <button
-                    onClick={() => handleDeleteFloor(idx)}
-                    title={`Delete ${f.name}`}
-                    style={{
-                      background: "rgba(0,0,0,0.2)",
-                      border: "none",
-                      borderLeft: "1px solid rgba(255,255,255,0.12)",
-                      color: "#fca5a5",
-                      padding: "4px 6px",
-                      fontSize: 11,
-                      cursor: "pointer",
+                    type="button"
+                    onClick={() => {
+                      setActiveFloorIndex(idx);
+                      setSelectedWallId(null);
                     }}
+                    className="floor-pill-btn"
                   >
-                    ×
+                    <span>{f.name}</span>
+                    <span className="floor-pill-meta">
+                      {f.accessPoints.length} AP &middot; {f.stats.goodPercent}%
+                    </span>
                   </button>
-                )}
-              </div>
-            );
-          })}
+                  {floors.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteFloor(idx)}
+                      title={`Delete ${f.name}`}
+                      aria-label={`Delete ${f.name}`}
+                      className="floor-pill-del"
+                    >
+                      <X size={11} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
           <button
+            type="button"
             onClick={handleDuplicateFloor}
-            style={{
-              background: "#0f766e",
-              border: "1px solid #14b8a6",
-              color: "#ffffff",
-              padding: "4px 9px",
-              borderRadius: 6,
-              fontSize: 11.5,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
+            className="btn btn-xs btn-success-subtle"
             title="Duplicate active floor as the next story above"
           >
-            + Duplicate Floor
+            <CopyPlus size={12} />
+            <span>Duplicate</span>
           </button>
 
           <button
+            type="button"
             onClick={handleAddBlankFloor}
-            style={{
-              background: "#1e293b",
-              border: "1px solid #475569",
-              color: "#e2e8f0",
-              padding: "4px 9px",
-              borderRadius: 6,
-              fontSize: 11.5,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
+            className="btn btn-xs btn-secondary"
             title="Add a blank upper story ready to upload a new 2D floor plan"
           >
-            + Blank Floor
+            <Plus size={12} />
+            <span>Blank Floor</span>
           </button>
         </div>
 
         {/* Inter-Floor Slab Material & Bleed Controls */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11.5 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, color: "#94a3b8" }}>
-            <span>Floor Slab:</span>
+        <div className="stories-right">
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11.5,
+              color: "#94a3b8",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Layers size={12} />
+            <span>Slab:</span>
             <select
               value={slabSpecId}
               onChange={(e) => setSlabSpecId(e.target.value)}
-              style={{
-                background: "#0f172a",
-                border: "1px solid #334155",
-                color: "#facc15",
-                padding: "3px 7px",
-                borderRadius: 5,
-                fontSize: 11,
-                fontWeight: 600,
-              }}
+              className="select select-sm tabular-nums"
+              style={{ color: "#e2e8f0", fontWeight: 500 }}
             >
               {FLOOR_SLAB_SPECS.map((s) => (
                 <option key={s.slabId} value={s.slabId}>
@@ -910,876 +1006,927 @@ export default function App() {
             </select>
           </label>
 
-          <label
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 5,
-              color: "#cbd5e1",
-              cursor: "pointer",
-            }}
-          >
+          <label className="checkbox-pill" title="Simulate 3D vertical Wi-Fi signal attenuation across floor slabs">
             <input
               type="checkbox"
               checked={enableInterFloorRf}
               onChange={(e) => setEnableInterFloorRf(e.target.checked)}
             />
-            Inter-Floor 3D RF Bleed
+            <span>Inter-Floor RF Bleed</span>
           </label>
         </div>
       </div>
 
       {/* MAIN WORKSPACE */}
-      <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
-        {/* LEFT SIDEBAR: CUSTOM WALL SPECS & AP CATALOG */}
-        <aside
-          style={{
-            width: 360,
-            background: "#111827",
-            borderRight: "1px solid #1e293b",
-            display: "flex",
-            flexDirection: "column",
-            overflowY: "auto",
-            padding: 14,
-            gap: 14,
-          }}
-        >
-          {/* 1. ACCESS POINTS MANAGER */}
-          <div
-            style={{
-              background: "#0f172a",
-              border: "1px solid #334155",
-              borderRadius: 10,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                textTransform: "uppercase",
-                color: "#34d399",
-                marginBottom: 8,
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <span>Wi-Fi Access Points ({accessPoints.length})</span>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  onClick={handleAutoOptimizeAps}
-                  style={{
-                    background: "linear-gradient(135deg, #7c3aed, #2563eb)",
-                    border: "none",
-                    color: "#fff",
-                    padding: "3px 8px",
-                    borderRadius: 5,
-                    fontSize: 11,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                  title="Automatically reposition all APs for maximum floor coverage and signal strength"
-                >
-                  Auto-Optimize
-                </button>
-                <button
-                  onClick={() => setActiveTool("add_ap")}
-                  style={{
-                    background: "#059669",
-                    border: "none",
-                    color: "#fff",
-                    padding: "3px 8px",
-                    borderRadius: 5,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  + Place AP
-                </button>
-              </div>
+      <div className="workspace-body">
+        {/* LEFT SIDEBAR: TABBED WALL INSPECTOR, ACCESS POINTS, WALL CATALOG */}
+        <aside className="sidebar">
+          <div className="sidebar-tabs-wrap">
+            <div className="sidebar-tabs" role="tablist" aria-label="Inspector sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "inspector"}
+                onClick={() => setSidebarTab("inspector")}
+                className={`sidebar-tab ${
+                  sidebarTab === "inspector" ? "active" : ""
+                }`}
+              >
+                <span>Wall Inspector</span>
+                {selectedWall && <span className="badge-dot" />}
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "aps"}
+                onClick={() => setSidebarTab("aps")}
+                className={`sidebar-tab ${sidebarTab === "aps" ? "active" : ""}`}
+              >
+                <span>Access Points</span>
+                <span className="sidebar-tab-badge">{accessPoints.length}</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sidebarTab === "catalog"}
+                onClick={() => setSidebarTab("catalog")}
+                className={`sidebar-tab ${
+                  sidebarTab === "catalog" ? "active" : ""
+                }`}
+              >
+                <span>Wall Catalog</span>
+                <span className="sidebar-tab-badge">{wallSpecs.length}</span>
+              </button>
             </div>
+          </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {accessPoints.map((ap) => {
-                const skuProfile =
-                  ENTERPRISE_AP_CATALOG.find((s) => s.sku === ap.sku) ||
-                  ENTERPRISE_AP_CATALOG[2];
-                const radioSpec = skuProfile.radios[rfBand];
-                const isDirectional =
-                  skuProfile.pattern?.type === "directional";
-
-                return (
-                  <div
-                    key={ap.id}
-                    style={{
-                      background: "#111827",
-                      border: "1px solid #1e293b",
-                      padding: "8px 10px",
-                      borderRadius: 7,
-                      fontSize: 11,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 6,
-                    }}
-                  >
-                    <div
+          <div className="sidebar-content">
+            {/* TAB 1: WALL INSPECTOR */}
+            {sidebarTab === "inspector" && (
+              <>
+                <div className="panel-header">
+                  <span className="panel-title">Selected Wall</span>
+                  {selectedWall && (
+                    <span
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "#38bdf8",
+                        background: "rgba(56, 189, 248, 0.12)",
+                        border: "1px solid rgba(56, 189, 248, 0.28)",
+                        padding: "2px 7px",
+                        borderRadius: 5,
                       }}
                     >
-                      <strong style={{ color: "#f8fafc", fontSize: 12 }}>
-                        {ap.name}
-                      </strong>
-                      <button
-                        onClick={() => handleDeleteAp(ap.id)}
-                        style={{
-                          background: "transparent",
-                          border: "1px solid #475569",
-                          color: "#94a3b8",
-                          borderRadius: 4,
-                          padding: "2px 6px",
-                          fontSize: 10,
-                          cursor: "pointer",
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
+                      {selectedWall.id}
+                    </span>
+                  )}
+                </div>
 
-                    {/* AP SKU Selector */}
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                    >
-                      <span style={{ color: "#94a3b8", width: 38 }}>Model:</span>
-                      <select
-                        value={ap.sku || "AP5010"}
-                        onChange={(e) => {
-                          const nextSku = e.target.value;
-                          const nextProfile = ENTERPRISE_AP_CATALOG.find(
-                            (s) => s.sku === nextSku
-                          );
-                          handleUpdateAp(ap.id, {
-                            sku: nextSku,
-                            txPowerDbm:
-                              nextProfile?.radios?.[rfBand]?.defaultTxDbm ?? 20,
-                          });
-                        }}
-                        style={{
-                          flex: 1,
-                          background: "#0f172a",
-                          border: "1px solid #334155",
-                          color: "#38bdf8",
-                          padding: "4px 6px",
-                          borderRadius: 5,
-                          fontSize: 11,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {ENTERPRISE_AP_CATALOG.map((sku) => (
-                          <option key={sku.sku} value={sku.sku}>
-                            {sku.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* TX Power + Antenna Gain summary */}
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        color: "#94a3b8",
-                      }}
-                    >
-                      <label>
-                        TX (dBm):{" "}
-                        <input
-                          type="number"
-                          min="8"
-                          max={radioSpec?.maxTxDbm || 25}
-                          value={ap.txPowerDbm ?? 20}
-                          onChange={(e) =>
-                            handleUpdateAp(ap.id, {
-                              txPowerDbm: Number(e.target.value) || 18,
-                            })
-                          }
-                          style={{
-                            width: 44,
-                            background: "#0f172a",
-                            border: "1px solid #334155",
-                            color: "#34d399",
-                            borderRadius: 4,
-                            padding: "2px 4px",
-                            fontSize: 11,
-                          }}
-                        />
-                      </label>
-                      <span>
-                        Gain: <strong>+{radioSpec?.gainDbi} dBi</strong>
-                      </span>
-                      <span style={{ color: "#facc15" }}>
-                        EIRP:{" "}
-                        <strong>
-                          +{(ap.txPowerDbm ?? 20) + (radioSpec?.gainDbi ?? 4.5)}{" "}
-                          dBm
-                        </strong>
-                      </span>
-                    </div>
-
-                    {/* Directional Azimuth Slider if AP5050D is selected */}
-                    {isDirectional && (
+                {selectedWall ? (
+                  <>
+                    <div className="card">
                       <div
                         style={{
                           display: "flex",
                           alignItems: "center",
-                          gap: 6,
-                          paddingTop: 2,
+                          justifyContent: "space-between",
+                          fontSize: 11.5,
                         }}
                       >
-                        <span style={{ color: "#38bdf8" }}>
-                          Beam Angle ({ap.azimuthDeg ?? 0}°):
+                        <span style={{ color: "#94a3b8" }}>
+                          Detection Confidence
                         </span>
-                        <input
-                          type="range"
-                          min="0"
-                          max="359"
-                          value={ap.azimuthDeg ?? 0}
-                          onChange={(e) =>
-                            handleUpdateAp(ap.id, {
-                              azimuthDeg: Number(e.target.value),
-                            })
-                          }
-                          style={{ flex: 1 }}
-                        />
+                        <span
+                          className="tabular-nums"
+                          style={{
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            padding: "1px 7px",
+                            borderRadius: 999,
+                            background:
+                              (selectedWall.confidence ?? 1) < 0.75
+                                ? "rgba(245, 158, 11, 0.16)"
+                                : "rgba(16, 185, 129, 0.16)",
+                            color:
+                              (selectedWall.confidence ?? 1) < 0.75
+                                ? "#fbbf24"
+                                : "#34d399",
+                          }}
+                        >
+                          {Math.round((selectedWall.confidence ?? 1) * 100)}%
+                        </span>
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                      {selectedWall.reason && (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: "#cbd5e1",
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          {selectedWall.reason}
+                        </div>
+                      )}
+                    </div>
 
-          {/* 2. SELECTED WALL CORRECTION PANEL */}
-          <div
-            style={{
-              background: "#0f172a",
-              border: "1px solid #334155",
-              borderRadius: 10,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                textTransform: "uppercase",
-                color: "#38bdf8",
-                marginBottom: 8,
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>Selected Wall Inspector</span>
-              {selectedWall && (
-                <span style={{ color: "#94a3b8" }}>ID: {selectedWall.id}</span>
-              )}
-            </div>
-
-            {selectedWall ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "#cbd5e1",
-                    background: "#1e293b",
-                    padding: "8px 10px",
-                    borderRadius: 6,
-                    lineHeight: 1.4,
-                  }}
-                >
-                  <div>
-                    <strong>AI Confidence:</strong>{" "}
-                    <span
+                    <div
                       style={{
-                        color:
-                          (selectedWall.confidence ?? 1) < 0.75
-                            ? "#fb923c"
-                            : "#34d399",
-                        fontWeight: 700,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.04em",
+                        color: "#64748b",
+                        marginTop: 2,
                       }}
                     >
-                      {Math.round((selectedWall.confidence ?? 1) * 100)}%
-                    </span>
+                      Wall Material ({rfBand} Attenuation)
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {wallSpecs.map((spec) => {
+                        const active = selectedWall.specId === spec.specId;
+                        return (
+                          <button
+                            key={spec.specId}
+                            type="button"
+                            onClick={() =>
+                              handleUpdateWall(selectedWall.id, {
+                                specId: spec.specId,
+                              })
+                            }
+                            className={`spec-choice ${active ? "active" : ""}`}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 9,
+                                minWidth: 0,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: 11,
+                                  height: 11,
+                                  borderRadius: 3,
+                                  background: spec.color,
+                                  flexShrink: 0,
+                                  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.2)",
+                                }}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: active ? "#f8fafc" : "#e2e8f0",
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                  }}
+                                >
+                                  {spec.name}
+                                </div>
+                                <div
+                                  className="tabular-nums"
+                                  style={{ fontSize: 10.5, color: "#94a3b8" }}
+                                >
+                                  {spec.thicknessM}m thick &times; {spec.heightM}m high
+                                </div>
+                              </div>
+                            </div>
+
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <span
+                                className="tabular-nums"
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  color: "#fbbf24",
+                                }}
+                              >
+                                -{spec.attenuationDb[rfBand]} dB
+                              </span>
+                              {active && <Check size={13} color="#38bdf8" />}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className="card"
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "9px 11px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                        <label className="checkbox-pill">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedWall.hasDoor)}
+                            onChange={(e) =>
+                              handleUpdateWall(selectedWall.id, {
+                                hasDoor: e.target.checked,
+                                hasWindow: e.target.checked
+                                  ? false
+                                  : selectedWall.hasWindow,
+                              })
+                            }
+                          />
+                          <DoorOpen size={13} color="#94a3b8" />
+                          <span>Doorway</span>
+                        </label>
+
+                        <label className="checkbox-pill">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedWall.hasWindow)}
+                            onChange={(e) =>
+                              handleUpdateWall(selectedWall.id, {
+                                hasWindow: e.target.checked,
+                                hasDoor: e.target.checked
+                                  ? false
+                                  : selectedWall.hasDoor,
+                              })
+                            }
+                          />
+                          <AppWindow size={13} color="#38bdf8" />
+                          <span>Window</span>
+                        </label>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteWall(selectedWall.id)}
+                        className="btn btn-xs btn-danger-subtle"
+                      >
+                        <Trash2 size={12} />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="empty-state">
+                    <MousePointerClick size={22} color="#64748b" />
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "#cbd5e1" }}>
+                      No wall selected
+                    </div>
+                    <div style={{ fontSize: 11.5, lineHeight: 1.45 }}>
+                      Click any wall segment in the 2D or 3D viewport to inspect
+                      its RF attenuation or assign a different wall material.
+                    </div>
                   </div>
-                  <div style={{ marginTop: 4, fontSize: 11, color: "#94a3b8" }}>
-                    {selectedWall.reason}
+                )}
+              </>
+            )}
+
+            {/* TAB 2: ACCESS POINTS MANAGER */}
+            {sidebarTab === "aps" && (
+              <>
+                <div className="panel-header">
+                  <span className="panel-title">
+                    Wi-Fi Access Points ({accessPoints.length})
+                  </span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={handleAutoOptimizeAps}
+                      className="btn btn-xs btn-accent-subtle"
+                      title="Automatically reposition all APs for maximum floor coverage and signal strength"
+                    >
+                      <Wand2 size={11} />
+                      <span>Optimize</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTool("add_ap")}
+                      className="btn btn-xs btn-success"
+                    >
+                      <Plus size={12} />
+                      <span>Place AP</span>
+                    </button>
                   </div>
                 </div>
 
-                <div style={{ fontSize: 12, fontWeight: 600 }}>
-                  Assign / Correct Custom Wall Spec:
+                {accessPoints.length === 0 ? (
+                  <div className="empty-state">
+                    <Wifi size={22} color="#64748b" />
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "#cbd5e1" }}>
+                      No APs on {activeFloor.name}
+                    </div>
+                    <div style={{ fontSize: 11.5, lineHeight: 1.45 }}>
+                      Click &ldquo;Place AP&rdquo; and click on the 2D floor plan
+                      to deploy an enterprise access point.
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {accessPoints.map((ap) => {
+                      const skuProfile =
+                        ENTERPRISE_AP_CATALOG.find((s) => s.sku === ap.sku) ||
+                        ENTERPRISE_AP_CATALOG[2];
+                      const radioSpec = skuProfile.radios[rfBand];
+                      const isDirectional =
+                        skuProfile.pattern?.type === "directional";
+
+                      return (
+                        <div key={ap.id} className="card">
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 7,
+                                minWidth: 0,
+                              }}
+                            >
+                              <Wifi size={13} color="#10b981" style={{ flexShrink: 0 }} />
+                              <strong
+                                style={{
+                                  color: "#f8fafc",
+                                  fontSize: 12,
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {ap.name}
+                              </strong>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAp(ap.id)}
+                              className="icon-btn icon-btn-danger"
+                              title={`Remove ${ap.name}`}
+                              aria-label={`Remove ${ap.name}`}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+
+                          {/* AP SKU Selector */}
+                          <select
+                            value={ap.sku || "AP5010"}
+                            onChange={(e) => {
+                              const nextSku = e.target.value;
+                              const nextProfile = ENTERPRISE_AP_CATALOG.find(
+                                (s) => s.sku === nextSku
+                              );
+                              handleUpdateAp(ap.id, {
+                                sku: nextSku,
+                                txPowerDbm:
+                                  nextProfile?.radios?.[rfBand]?.defaultTxDbm ??
+                                  20,
+                              });
+                            }}
+                            className="select select-sm"
+                            style={{
+                              width: "100%",
+                              color: "#38bdf8",
+                              fontWeight: 500,
+                            }}
+                          >
+                            {ENTERPRISE_AP_CATALOG.map((sku) => (
+                              <option key={sku.sku} value={sku.sku}>
+                                {sku.name}
+                              </option>
+                            ))}
+                          </select>
+
+                          {/* TX Power + Antenna Gain + EIRP */}
+                          <div
+                            className="tabular-nums"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              fontSize: 11,
+                              color: "#94a3b8",
+                              gap: 6,
+                            }}
+                          >
+                            <label
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                              }}
+                            >
+                              <span>TX:</span>
+                              <input
+                                type="number"
+                                min="8"
+                                max={radioSpec?.maxTxDbm || 25}
+                                value={ap.txPowerDbm ?? 20}
+                                onChange={(e) =>
+                                  handleUpdateAp(ap.id, {
+                                    txPowerDbm: Number(e.target.value) || 18,
+                                  })
+                                }
+                                className="input input-sm input-num"
+                                style={{
+                                  width: 48,
+                                  color: "#34d399",
+                                  fontWeight: 600,
+                                }}
+                              />
+                              <span>dBm</span>
+                            </label>
+
+                            <span>
+                              Gain{" "}
+                              <strong style={{ color: "#e2e8f0" }}>
+                                +{radioSpec?.gainDbi} dBi
+                              </strong>
+                            </span>
+
+                            <span style={{ color: "#fbbf24" }}>
+                              EIRP{" "}
+                              <strong>
+                                +
+                                {(ap.txPowerDbm ?? 20) +
+                                  (radioSpec?.gainDbi ?? 4.5)}
+                              </strong>
+                            </span>
+                          </div>
+
+                          {/* Directional Azimuth Slider if AP5050D is selected */}
+                          {isDirectional && (
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8,
+                                paddingTop: 2,
+                                fontSize: 11,
+                              }}
+                            >
+                              <span
+                                className="tabular-nums"
+                                style={{ color: "#38bdf8", whiteSpace: "nowrap" }}
+                              >
+                                Beam ({ap.azimuthDeg ?? 0}&deg;)
+                              </span>
+                              <input
+                                type="range"
+                                min="0"
+                                max="359"
+                                value={ap.azimuthDeg ?? 0}
+                                onChange={(e) =>
+                                  handleUpdateAp(ap.id, {
+                                    azimuthDeg: Number(e.target.value),
+                                  })
+                                }
+                                style={{
+                                  flex: 1,
+                                  accentColor: "#38bdf8",
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* TAB 3: CUSTOM WALL SPECIFICATIONS CATALOG */}
+            {sidebarTab === "catalog" && (
+              <>
+                <div className="panel-header">
+                  <span className="panel-title">
+                    Wall Specifications ({wallSpecs.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSpecModal((prev) => !prev)}
+                    className={`btn btn-xs ${
+                      showAddSpecModal ? "btn-secondary" : "btn-accent-subtle"
+                    }`}
+                  >
+                    {showAddSpecModal ? (
+                      <>
+                        <X size={11} />
+                        <span>Cancel</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus size={12} />
+                        <span>New Spec</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {wallSpecs.map((spec) => {
-                    const active = selectedWall.specId === spec.specId;
-                    return (
-                      <button
-                        key={spec.specId}
-                        onClick={() =>
-                          handleUpdateWall(selectedWall.id, {
-                            specId: spec.specId,
+
+                {showAddSpecModal && (
+                  <form
+                    onSubmit={handleCreateCustomSpec}
+                    className="card"
+                    style={{
+                      background: "#131c2e",
+                      borderColor: "rgba(56, 189, 248, 0.35)",
+                    }}
+                  >
+                    <label className="field-label">
+                      <span>Specification Name</span>
+                      <input
+                        type="text"
+                        placeholder="Wall Spec Name"
+                        value={newSpecForm.name}
+                        onChange={(e) =>
+                          setNewSpecForm({
+                            ...newSpecForm,
+                            name: e.target.value,
                           })
                         }
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          padding: "8px 10px",
-                          borderRadius: 7,
-                          border: active
-                            ? `2px solid ${spec.color}`
-                            : "1px solid #334155",
-                          background: active
-                            ? "rgba(56, 189, 248, 0.14)"
-                            : "#111827",
-                          color: "#f8fafc",
-                          cursor: "pointer",
-                          textAlign: "left",
-                        }}
-                      >
+                        className="input input-sm"
+                        required
+                      />
+                    </label>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr 1fr",
+                        gap: 6,
+                      }}
+                    >
+                      <label className="field-label">
+                        <span>Thick (m)</span>
+                        <input
+                          type="number"
+                          step="0.02"
+                          value={newSpecForm.thicknessM}
+                          onChange={(e) =>
+                            setNewSpecForm({
+                              ...newSpecForm,
+                              thicknessM: e.target.value,
+                            })
+                          }
+                          className="input input-sm tabular-nums"
+                        />
+                      </label>
+                      <label className="field-label">
+                        <span>Height (m)</span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={newSpecForm.heightM}
+                          onChange={(e) =>
+                            setNewSpecForm({
+                              ...newSpecForm,
+                              heightM: e.target.value,
+                            })
+                          }
+                          className="input input-sm tabular-nums"
+                        />
+                      </label>
+                      <label className="field-label">
+                        <span>5GHz dB</span>
+                        <input
+                          type="number"
+                          step="1"
+                          value={newSpecForm.loss5}
+                          onChange={(e) =>
+                            setNewSpecForm({
+                              ...newSpecForm,
+                              loss5: e.target.value,
+                            })
+                          }
+                          className="input input-sm tabular-nums"
+                        />
+                      </label>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      style={{ width: "100%" }}
+                    >
+                      Save Custom Wall Spec
+                    </button>
+                  </form>
+                )}
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {wallSpecs.map((spec, idx) => {
+                    const usageCount = walls.filter(
+                      (w) => w.specId === spec.specId
+                    ).length;
+                    return (
+                      <div key={spec.specId} className="card">
                         <div
                           style={{
                             display: "flex",
                             alignItems: "center",
+                            justifyContent: "space-between",
                             gap: 8,
                           }}
                         >
                           <span
                             style={{
-                              width: 12,
-                              height: 12,
-                              borderRadius: 3,
-                              background: spec.color,
-                              display: "inline-block",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 7,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: "#f8fafc",
+                              minWidth: 0,
                             }}
-                          />
-                          <div>
-                            <div style={{ fontSize: 12, fontWeight: 600 }}>
+                          >
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 2,
+                                background: spec.color,
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span
+                              style={{
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                              }}
+                            >
                               {spec.name}
-                            </div>
-                            <div style={{ fontSize: 10, color: "#94a3b8" }}>
-                              {spec.thicknessM}m thick × {spec.heightM}m high
-                            </div>
-                          </div>
+                            </span>
+                          </span>
+                          <span
+                            className="tabular-nums"
+                            style={{
+                              fontSize: 10.5,
+                              color: "#94a3b8",
+                              background: "#162033",
+                              padding: "1px 6px",
+                              borderRadius: 999,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {usageCount} {usageCount === 1 ? "wall" : "walls"}
+                          </span>
                         </div>
-                        <span
+
+                        <div
                           style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
                             fontSize: 11,
-                            fontWeight: 700,
-                            color: "#facc15",
+                            color: "#94a3b8",
                           }}
                         >
-                          -{spec.attenuationDb[rfBand]} dB
-                        </span>
-                      </button>
+                          <label
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <span>{rfBand} Loss:</span>
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={spec.attenuationDb[rfBand]}
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 0;
+                                setWallSpecs((prev) =>
+                                  prev.map((s, i) =>
+                                    i === idx
+                                      ? {
+                                          ...s,
+                                          attenuationDb: {
+                                            ...s.attenuationDb,
+                                            [rfBand]: val,
+                                          },
+                                        }
+                                      : s
+                                  )
+                                );
+                              }}
+                              className="input input-sm input-num"
+                              style={{
+                                width: 50,
+                                color: "#fbbf24",
+                                fontWeight: 600,
+                              }}
+                            />
+                            <span>dB</span>
+                          </label>
+
+                          <label
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <span>Height:</span>
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={spec.heightM}
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 2.5;
+                                setWallSpecs((prev) =>
+                                  prev.map((s, i) =>
+                                    i === idx ? { ...s, heightM: val } : s
+                                  )
+                                );
+                              }}
+                              className="input input-sm input-num"
+                              style={{
+                                width: 48,
+                                color: "#38bdf8",
+                                fontWeight: 600,
+                              }}
+                            />
+                            <span>m</span>
+                          </label>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    marginTop: 4,
-                  }}
-                >
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 5,
-                      fontSize: 11.5,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selectedWall.hasDoor)}
-                      onChange={(e) =>
-                        handleUpdateWall(selectedWall.id, {
-                          hasDoor: e.target.checked,
-                          hasWindow: e.target.checked ? false : selectedWall.hasWindow,
-                        })
-                      }
-                    />
-                    Doorway
-                  </label>
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 5,
-                      fontSize: 11.5,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selectedWall.hasWindow)}
-                      onChange={(e) =>
-                        handleUpdateWall(selectedWall.id, {
-                          hasWindow: e.target.checked,
-                          hasDoor: e.target.checked ? false : selectedWall.hasDoor,
-                        })
-                      }
-                    />
-                    Window
-                  </label>
-                  <button
-                    onClick={() => handleDeleteWall(selectedWall.id)}
-                    style={{
-                      background: "rgba(239, 68, 68, 0.18)",
-                      border: "1px solid #ef4444",
-                      color: "#fca5a5",
-                      padding: "4px 10px",
-                      borderRadius: 5,
-                      fontSize: 11,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Delete Wall
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div style={{ fontSize: 12, color: "#94a3b8" }}>
-                Click any wall segment in the 2D or 3D view to inspect Gemini's
-                classification or override its Custom Wall Spec.
-              </div>
+              </>
             )}
-          </div>
-
-          {/* 3. CUSTOM WALL SPECIFICATIONS CATALOG */}
-          <div
-            style={{
-              background: "#0f172a",
-              border: "1px solid #334155",
-              borderRadius: 10,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                marginBottom: 10,
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  color: "#cbd5e1",
-                }}
-              >
-                Custom Wall Catalog ({wallSpecs.length})
-              </span>
-              <button
-                onClick={() => setShowAddSpecModal(!showAddSpecModal)}
-                style={{
-                  background: "#1e293b",
-                  border: "1px solid #475569",
-                  color: "#38bdf8",
-                  padding: "3px 8px",
-                  borderRadius: 5,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                + New Spec
-              </button>
-            </div>
-
-            {showAddSpecModal && (
-              <form
-                onSubmit={handleCreateCustomSpec}
-                style={{
-                  background: "#1e293b",
-                  padding: 10,
-                  borderRadius: 8,
-                  marginBottom: 10,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 7,
-                  fontSize: 12,
-                }}
-              >
-                <input
-                  type="text"
-                  placeholder="Wall Spec Name"
-                  value={newSpecForm.name}
-                  onChange={(e) =>
-                    setNewSpecForm({ ...newSpecForm, name: e.target.value })
-                  }
-                  style={inputSmallStyle}
-                  required
-                />
-                <div style={{ display: "flex", gap: 6 }}>
-                  <label style={{ flex: 1 }}>
-                    Thick (m)
-                    <input
-                      type="number"
-                      step="0.02"
-                      value={newSpecForm.thicknessM}
-                      onChange={(e) =>
-                        setNewSpecForm({
-                          ...newSpecForm,
-                          thicknessM: e.target.value,
-                        })
-                      }
-                      style={inputSmallStyle}
-                    />
-                  </label>
-                  <label style={{ flex: 1 }}>
-                    Height (m)
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={newSpecForm.heightM}
-                      onChange={(e) =>
-                        setNewSpecForm({
-                          ...newSpecForm,
-                          heightM: e.target.value,
-                        })
-                      }
-                      style={inputSmallStyle}
-                    />
-                  </label>
-                  <label style={{ flex: 1 }}>
-                    5GHz dB
-                    <input
-                      type="number"
-                      step="1"
-                      value={newSpecForm.loss5}
-                      onChange={(e) =>
-                        setNewSpecForm({
-                          ...newSpecForm,
-                          loss5: e.target.value,
-                        })
-                      }
-                      style={inputSmallStyle}
-                    />
-                  </label>
-                </div>
-                <button type="submit" style={btnPrimaryStyle}>
-                  Save Custom Wall Spec
-                </button>
-              </form>
-            )}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {wallSpecs.map((spec, idx) => (
-                <div
-                  key={spec.specId}
-                  style={{
-                    background: "#111827",
-                    border: "1px solid #1e293b",
-                    borderRadius: 7,
-                    padding: "8px 10px",
-                    fontSize: 11,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontWeight: 600,
-                      marginBottom: 4,
-                    }}
-                  >
-                    <span
-                      style={{ display: "flex", alignItems: "center", gap: 6 }}
-                    >
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 2,
-                          background: spec.color,
-                          display: "inline-block",
-                        }}
-                      />
-                      {spec.name}
-                    </span>
-                    <span style={{ color: "#94a3b8" }}>
-                      {walls.filter((w) => w.specId === spec.specId).length}{" "}
-                      walls
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 8,
-                      alignItems: "center",
-                      color: "#94a3b8",
-                    }}
-                  >
-                    <label>
-                      {rfBand} Loss (dB):{" "}
-                      <input
-                        type="number"
-                        step="0.5"
-                        value={spec.attenuationDb[rfBand]}
-                        onChange={(e) => {
-                          const val = Number(e.target.value) || 0;
-                          setWallSpecs((prev) =>
-                            prev.map((s, i) =>
-                              i === idx
-                                ? {
-                                    ...s,
-                                    attenuationDb: {
-                                      ...s.attenuationDb,
-                                      [rfBand]: val,
-                                    },
-                                  }
-                                : s
-                            )
-                          );
-                        }}
-                        style={{
-                          width: 46,
-                          background: "#0f172a",
-                          border: "1px solid #334155",
-                          color: "#facc15",
-                          borderRadius: 4,
-                          padding: "2px 4px",
-                          fontSize: 11,
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Height (m):{" "}
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={spec.heightM}
-                        onChange={(e) => {
-                          const val = Number(e.target.value) || 2.5;
-                          setWallSpecs((prev) =>
-                            prev.map((s, i) =>
-                              i === idx ? { ...s, heightM: val } : s
-                            )
-                          );
-                        }}
-                        style={{
-                          width: 44,
-                          background: "#0f172a",
-                          border: "1px solid #334155",
-                          color: "#38bdf8",
-                          borderRadius: 4,
-                          padding: "2px 4px",
-                          fontSize: 11,
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
         </aside>
 
-        {/* CENTER / RIGHT: TOOLBAR + 2D/3D VIEWPORTS */}
-        <main
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-          }}
-        >
-          {/* SUB-TOOLBAR: 2D TOOLS & RF COVERAGE KPI METRICS */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "8px 16px",
-              background: "#0f172a",
-              borderBottom: "1px solid #1e293b",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {[
-                { id: "select", label: "Select / Probe Signal" },
-                { id: "draw_wall", label: "+ Draw Wall" },
-                { id: "add_ap", label: "+ Place Wi-Fi AP" },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveTool(t.id)}
-                  style={{
-                    background: activeTool === t.id ? "#0284c7" : "#1e293b",
-                    color: activeTool === t.id ? "#ffffff" : "#cbd5e1",
-                    border: "1px solid #334155",
-                    padding: "5px 11px",
-                    borderRadius: 6,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {t.label}
-                </button>
-              ))}
+        {/* CENTER / RIGHT: RF TOOLBAR + QUICK WALL BAR + 2D/3D VIEWPORTS */}
+        <main className="workspace-main">
+          {/* RF & CANVAS SUB-TOOLBAR */}
+          <div className="rf-toolbar">
+            <div className="rf-toolbar-group">
+              {/* Tool Segmented Control */}
+              <div className="segmented" role="group" aria-label="2D editing tool">
+                {[
+                  {
+                    id: "select",
+                    label: "Select",
+                    title: "Select wall / Probe live RF signal",
+                    Icon: MousePointer2,
+                  },
+                  {
+                    id: "draw_wall",
+                    label: "Draw Wall",
+                    title: "Draw a new wall segment on the 2D plan",
+                    Icon: PenTool,
+                  },
+                  {
+                    id: "add_ap",
+                    label: "Place AP",
+                    title: "Click on the 2D plan to add a Wi-Fi Access Point",
+                    Icon: Radio,
+                  },
+                ].map(({ id, label, title, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTool(id)}
+                    title={title}
+                    className={`segmented-item ${
+                      activeTool === id ? "active" : ""
+                    }`}
+                  >
+                    <Icon size={12} />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
 
+              <div className="header-divider" />
+
+              {/* RF Optimization & Advisor */}
               <button
+                type="button"
                 onClick={handleAutoOptimizeAps}
-                style={{
-                  background: "linear-gradient(135deg, #7c3aed, #2563eb)",
-                  color: "#ffffff",
-                  border: "1px solid #6366f1",
-                  padding: "5px 12px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  boxShadow: "0 2px 10px rgba(124, 58, 237, 0.35)",
-                }}
+                className="btn btn-sm btn-accent-subtle"
+                title="Auto-Optimize AP placement for maximum floor coverage and signal strength"
               >
-                Auto-Optimize AP Placement
+                <Wand2 size={12} />
+                <span>Optimize</span>
               </button>
 
               <button
+                type="button"
                 onClick={handleOpenRfAdvisor}
-                style={{
-                  background:
-                    stats.goodPercent < 98 ||
-                    stats.minRssiDbm < -58 ||
-                    accessPoints.length < 3
-                      ? "linear-gradient(135deg, #ea580c, #d97706)"
-                      : "#1e293b",
-                  color: "#ffffff",
-                  border:
-                    stats.goodPercent < 98 ||
-                    stats.minRssiDbm < -58 ||
-                    accessPoints.length < 3
-                      ? "1px solid #fb923c"
-                      : "1px solid #38bdf8",
-                  padding: "5px 12px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
+                className={`btn btn-sm ${
+                  needsRfAttention ? "btn-warn-subtle" : "btn-secondary"
+                }`}
+                title={
+                  needsRfAttention
+                    ? "Coverage or signal strength can be improved — open RF Advisor for AP sizing & placement recommendations"
+                    : "Open RF Advisor to evaluate AP count and speed targets"
+                }
               >
-                {stats.goodPercent < 98 ||
-                stats.minRssiDbm < -58 ||
-                accessPoints.length < 3
-                  ? "⚠ RF Advisor: Why Coverage/Speed Low?"
-                  : "RF Advisor: How Many APs Needed?"}
+                {needsRfAttention ? (
+                  <AlertTriangle size={12} />
+                ) : (
+                  <Activity size={12} />
+                )}
+                <span>RF Advisor</span>
               </button>
 
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  marginLeft: 8,
-                }}
-              >
-                <span style={{ fontSize: 12, color: "#94a3b8" }}>Band:</span>
+              <div className="header-divider" />
+
+              {/* Frequency Band Switcher */}
+              <div className="segmented" role="group" aria-label="Wi-Fi RF Band">
                 {["2.4GHz", "5GHz", "6GHz"].map((band) => (
                   <button
                     key={band}
+                    type="button"
                     onClick={() => setRfBand(band)}
-                    style={{
-                      background: rfBand === band ? "#059669" : "#1e293b",
-                      color: "#fff",
-                      border: "1px solid #334155",
-                      padding: "4px 8px",
-                      borderRadius: 5,
-                      fontSize: 11,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
+                    className={`segmented-item tabular-nums ${
+                      rfBand === band ? "active-success" : ""
+                    }`}
                   >
                     {band}
                   </button>
                 ))}
               </div>
 
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: 12,
-                  cursor: "pointer",
-                  marginLeft: 6,
-                }}
+              <button
+                type="button"
+                onClick={() => setShowHeatmap((prev) => !prev)}
+                className={`btn btn-sm ${
+                  showHeatmap ? "btn-success-subtle" : "btn-secondary"
+                }`}
+                aria-pressed={showHeatmap}
+                title="Toggle live RF propagation heatmap overlay"
               >
-                <input
-                  type="checkbox"
-                  checked={showHeatmap}
-                  onChange={(e) => setShowHeatmap(e.target.checked)}
-                />
-                RF Heatmap
-              </label>
+                <Flame size={12} />
+                <span>Heatmap</span>
+              </button>
             </div>
 
             {/* Live Enterprise Coverage KPIs */}
-            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <div style={{ fontSize: 12 }}>
-                <span style={{ color: "#94a3b8" }}>Good (≥ -65 dBm): </span>
-                <strong style={{ color: "#34d399" }}>
-                  {stats.goodPercent}%
-                </strong>
-              </div>
-              <div style={{ fontSize: 12 }}>
-                <span style={{ color: "#94a3b8" }}>Fair (-65 to -75): </span>
-                <strong style={{ color: "#facc15" }}>
-                  {stats.fairPercent}%
-                </strong>
-              </div>
-              <div style={{ fontSize: 12 }}>
-                <span style={{ color: "#94a3b8" }}>Weak (&lt; -75 dBm): </span>
-                <strong style={{ color: "#f87171" }}>
-                  {stats.deadZonePercent}%
-                </strong>
-              </div>
+            <div className="kpi-strip">
               <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 11,
-                  background: "#1e293b",
-                  padding: "3px 8px",
-                  borderRadius: 6,
-                }}
+                className="kpi-pill"
+                title="Good coverage: RSSI ≥ -65 dBm"
               >
-                <span>-85 dBm</span>
+                <span className="kpi-dot" style={{ background: "#10b981" }} />
+                <span>Good</span>
+                <span className="kpi-val" style={{ color: "#34d399" }}>
+                  {stats.goodPercent}%
+                </span>
+              </div>
+
+              <div
+                className="kpi-pill"
+                title="Fair coverage: RSSI -65 to -75 dBm"
+              >
+                <span className="kpi-dot" style={{ background: "#f59e0b" }} />
+                <span>Fair</span>
+                <span className="kpi-val" style={{ color: "#fbbf24" }}>
+                  {stats.fairPercent}%
+                </span>
+              </div>
+
+              <div
+                className="kpi-pill"
+                title="Weak / dead zone: RSSI < -75 dBm"
+              >
+                <span className="kpi-dot" style={{ background: "#ef4444" }} />
+                <span>Weak</span>
+                <span className="kpi-val" style={{ color: "#f87171" }}>
+                  {stats.deadZonePercent}%
+                </span>
+              </div>
+
+              <div className="legend-pill tabular-nums" title="RSSI signal scale (-85 to -40 dBm)">
+                <span>-85</span>
                 <div
                   style={{
-                    width: 65,
-                    height: 8,
-                    borderRadius: 4,
+                    width: 40,
+                    height: 6,
+                    borderRadius: 999,
                     background:
                       "linear-gradient(90deg, #b91c1c, #f97316, #facc15, #10b981)",
                   }}
@@ -1789,152 +1936,137 @@ export default function App() {
             </div>
           </div>
 
-          {/* QUICK FLOATING WALL TYPE SWITCHER BAR WHEN A WALL IS SELECTED */}
+          {/* SLIM QUICK WALL TYPE SWITCHER BAR WHEN A WALL IS SELECTED */}
           {selectedWall && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "7px 16px",
-                background: "rgba(30, 41, 59, 0.95)",
-                borderBottom: "1px solid #38bdf8",
-                gap: 10,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="wall-quick-bar">
+              <div className="wall-quick-specs">
                 <span
                   style={{
-                    background: "#38bdf8",
-                    color: "#0b0f19",
-                    fontWeight: 800,
-                    fontSize: 11,
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    color: "#38bdf8",
+                    background: "rgba(56, 189, 248, 0.12)",
+                    border: "1px solid rgba(56, 189, 248, 0.25)",
                     padding: "2px 7px",
                     borderRadius: 4,
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
                   }}
                 >
-                  SELECTED WALL: {selectedWall.id}
+                  {selectedWall.id}
                 </span>
-                <span style={{ fontSize: 12, color: "#cbd5e1", fontWeight: 600 }}>
-                  Change Wall Type:
-                </span>
+
                 {wallSpecs.map((spec) => {
                   const isCurrent = selectedWall.specId === spec.specId;
                   return (
                     <button
                       key={spec.specId}
+                      type="button"
                       onClick={() =>
                         handleUpdateWall(selectedWall.id, {
                           specId: spec.specId,
                         })
                       }
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "4px 10px",
-                        borderRadius: 6,
-                        border: isCurrent
-                          ? "2px solid #facc15"
-                          : "1px solid #475569",
-                        background: isCurrent ? "#0f172a" : "#1e293b",
-                        color: "#f8fafc",
-                        fontSize: 11.5,
-                        fontWeight: isCurrent ? 700 : 500,
-                        cursor: "pointer",
-                      }}
+                      title={`${spec.name} (${spec.thicknessM}m × ${spec.heightM}m, -${spec.attenuationDb[rfBand]} dB @ ${rfBand})`}
+                      className={`wall-chip ${isCurrent ? "active" : ""}`}
                     >
                       <span
                         style={{
-                          width: 10,
-                          height: 10,
+                          width: 8,
+                          height: 8,
                           borderRadius: 2,
                           background: spec.color,
                           display: "inline-block",
+                          flexShrink: 0,
                         }}
                       />
-                      <span>{spec.name}</span>
-                      <span style={{ color: "#facc15", fontSize: 10.5 }}>
-                        (-{spec.attenuationDb[rfBand]}dB)
+                      <span className="wall-chip-label">
+                        {getQuickSpecLabel(spec)}
+                      </span>
+                      <span
+                        className="tabular-nums"
+                        style={{ color: "#fbbf24", fontSize: 10 }}
+                      >
+                        -{spec.attenuationDb[rfBand]}dB
                       </span>
                     </button>
                   );
                 })}
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    fontSize: 11.5,
-                    cursor: "pointer",
-                    color: "#e2e8f0",
-                  }}
-                >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  flexShrink: 0,
+                }}
+              >
+                <label className="checkbox-pill" style={{ fontSize: 11 }}>
                   <input
                     type="checkbox"
                     checked={Boolean(selectedWall.hasDoor)}
                     onChange={(e) =>
                       handleUpdateWall(selectedWall.id, {
                         hasDoor: e.target.checked,
-                        hasWindow: e.target.checked ? false : selectedWall.hasWindow,
+                        hasWindow: e.target.checked
+                          ? false
+                          : selectedWall.hasWindow,
                       })
                     }
                   />
-                  Doorway
+                  <span>Door</span>
                 </label>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    fontSize: 11.5,
-                    cursor: "pointer",
-                    color: "#38bdf8",
-                  }}
-                >
+
+                <label className="checkbox-pill" style={{ fontSize: 11 }}>
                   <input
                     type="checkbox"
                     checked={Boolean(selectedWall.hasWindow)}
                     onChange={(e) =>
                       handleUpdateWall(selectedWall.id, {
                         hasWindow: e.target.checked,
-                        hasDoor: e.target.checked ? false : selectedWall.hasDoor,
+                        hasDoor: e.target.checked
+                          ? false
+                          : selectedWall.hasDoor,
                       })
                     }
                   />
-                  Window
+                  <span>Window</span>
                 </label>
+
                 <button
+                  type="button"
                   onClick={() => handleDeleteWall(selectedWall.id)}
-                  style={{
-                    background: "rgba(239, 68, 68, 0.2)",
-                    border: "1px solid #ef4444",
-                    color: "#fca5a5",
-                    padding: "3px 8px",
-                    borderRadius: 5,
-                    fontSize: 11,
-                    cursor: "pointer",
-                  }}
+                  className="icon-btn icon-btn-danger"
+                  title="Delete selected wall"
+                  aria-label="Delete selected wall"
                 >
-                  Delete
+                  <Trash2 size={13} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedWallId(null)}
+                  className="icon-btn"
+                  title="Deselect wall"
+                  aria-label="Deselect wall"
+                >
+                  <X size={13} />
                 </button>
               </div>
             </div>
           )}
 
           {/* 2D AND/OR 3D VIEWPORT */}
-          <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
+          <div style={{ flex: 1, display: "flex", minHeight: 0, overflow: "hidden" }}>
             {(viewMode === "split" || viewMode === "2d") && (
               <div
                 style={{
                   flex: 1,
+                  minWidth: 0,
                   height: "100%",
                   borderRight:
-                    viewMode === "split" ? "1px solid #1e293b" : "none",
+                    viewMode === "split" ? "1px solid #1f2937" : "none",
                   position: "relative",
                 }}
               >
@@ -1955,7 +2087,7 @@ export default function App() {
                   heatmapDataUrl={heatmapDataUrl}
                   showHeatmap={showHeatmap}
                   selectedWallId={selectedWallId}
-                  onSelectWall={setSelectedWallId}
+                  onSelectWall={handleSelectWall}
                   onUpdateWall={handleUpdateWall}
                   onAddWall={handleAddWall}
                   onUpdateAp={handleUpdateAp}
@@ -1968,7 +2100,14 @@ export default function App() {
             )}
 
             {(viewMode === "split" || viewMode === "3d") && (
-              <div style={{ flex: 1, height: "100%", position: "relative" }}>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: "100%",
+                  position: "relative",
+                }}
+              >
                 <FloorPlan3DViewer
                   floors={floorsWithHeatmaps}
                   activeFloorIndex={safeFloorIndex}
@@ -1986,7 +2125,7 @@ export default function App() {
                   widthMeters={widthMeters}
                   heightMeters={heightMeters}
                   selectedWallId={selectedWallId}
-                  onSelectWall={setSelectedWallId}
+                  onSelectWall={handleSelectWall}
                 />
               </div>
             )}
@@ -2016,46 +2155,3 @@ export default function App() {
     </div>
   );
 }
-
-const btnPrimaryStyle = {
-  background: "linear-gradient(135deg, #2563eb, #0284c7)",
-  border: "none",
-  color: "#ffffff",
-  padding: "6px 12px",
-  borderRadius: 6,
-  fontSize: 12,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const btnSecondaryStyle = {
-  background: "#1e293b",
-  border: "1px solid #334155",
-  color: "#e2e8f0",
-  padding: "6px 12px",
-  borderRadius: 6,
-  fontSize: 12,
-  fontWeight: 600,
-  cursor: "pointer",
-};
-
-const selectStyle = {
-  background: "#0f172a",
-  border: "1px solid #334155",
-  color: "#f8fafc",
-  padding: "6px 8px",
-  borderRadius: 6,
-  fontSize: 12,
-};
-
-const inputSmallStyle = {
-  width: "100%",
-  background: "#0f172a",
-  border: "1px solid #334155",
-  color: "#f8fafc",
-  padding: "4px 6px",
-  borderRadius: 4,
-  fontSize: 11,
-  marginTop: 2,
-  boxSizing: "border-box",
-};
