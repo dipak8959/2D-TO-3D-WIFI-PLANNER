@@ -1115,7 +1115,7 @@ select:focus-visible {
 }
 
 .coverage-meter-wrap:hover .coverage-meter,
-.coverage-meter-wrap:focus-within .coverage-meter {
+.coverage-meter-wrap:focus-visible .coverage-meter {
   border-color: var(--border-hover);
 }
 
@@ -1143,10 +1143,11 @@ select:focus-visible {
   flex-direction: column;
   gap: 8px;
   font-size: 11.5px;
+  pointer-events: none;
 }
 
 .coverage-meter-wrap:hover .coverage-popover,
-.coverage-meter-wrap:focus-within .coverage-popover {
+.coverage-meter-wrap:focus-visible .coverage-popover {
   display: flex;
 }
 
